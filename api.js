@@ -5,7 +5,6 @@ const invite = new URLSearchParams(location.hash.slice(1)).get("acces");
 if (invite && /^[A-Za-z0-9_-]{36}$/.test(invite)) {
   if(sessionStorage.getItem(centreKey)!==invite)sessionStorage.removeItem(sessionKey);
   sessionStorage.setItem(centreKey, invite);
-  history.replaceState(null, "", location.pathname + "#nouvelle");
 }
 export function shareURL() {
   const centre = sessionStorage.getItem(centreKey);
