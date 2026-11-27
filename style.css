@@ -1068,3 +1068,162 @@ dialog h2 {
     height: 9cm !important;
   }
 }
+
+/* Light institutional theme — CSP Issoudun */
+:root {
+  color-scheme: light;
+  --ink: #14284a;
+  --muted: #526275;
+  --nav: #14284a;
+  --line: #dce2ea;
+  --red: #bf1725;
+  --bg: #f3f5f8;
+  --sh: 0 2px 8px #14284a08;
+}
+
+.top {
+  background: #fff;
+  border-bottom: 3px solid var(--red);
+}
+.top-inner, main, footer { width: min(1080px, calc(100% - 40px)); }
+.top-inner { height: 80px; gap: 24px; }
+.brand { gap: 16px; padding: 0; border: 0; flex-shrink: 0; }
+.brand img { width: 122px; }
+.brand-name {
+  border-left: 1px solid var(--line);
+  padding-left: 16px;
+  font-size: 16px;
+  font-weight: 800;
+  white-space: nowrap;
+  letter-spacing: -.35px;
+}
+.top nav {
+  height: auto;
+  padding: 4px;
+  gap: 4px;
+  border-radius: 10px;
+  background: #edf0f5;
+  margin-left: auto;
+}
+.top nav a {
+  justify-content: center;
+  padding: 11px 16px;
+  min-height: 44px;
+  border-radius: 7px;
+  color: var(--ink);
+  font-size: 14px;
+  white-space: nowrap;
+}
+.top nav a.active { color: #fff; background: var(--red); }
+.top nav a.active:after { display: none; }
+.admin-link { margin-left: 0; min-height: 42px; color: var(--ink); font-size: 13px; white-space: nowrap; }
+main { padding-top: 24px; }
+.layout, .tab-panel { margin-top: 0; }
+.layout { grid-template-columns: minmax(0, 1.9fr) minmax(255px, 1fr); gap: 20px; }
+.panel { border-radius: 12px; }
+.panel-head { padding: 22px 24px 18px; border-bottom: 1px solid var(--line); }
+.panel-head h2 { font-size: 26px; letter-spacing: -.8px; }
+.panel-head p { line-height: 1.5; font-size: 13px; }
+.iconbox { background: #fcecef; color: var(--red); }
+.panel-body { padding: 22px 24px; }
+.section-label { color: var(--ink); font-size: 12px; letter-spacing: 0; text-transform: none; margin-bottom: 12px; }
+.section-label .ic { color: var(--muted); }
+.field, legend { font-size: 14px; color: var(--ink); }
+.field input, .field select, .field textarea { border-color: #c6cfdb; border-radius: 8px; min-height: 46px; }
+.field :is(input,textarea,select):focus { outline-color: #315f9d; }
+input[type=radio], input[type=checkbox] { accent-color: var(--red); width: 18px; height: 18px; }
+.levels { grid-template-columns: 1fr 1fr; }
+.level { background: #fff; border-color: #cbd4df; min-height: 66px; }
+.level:has(:checked) { background: #fdf0f1; border-color: var(--red); }
+.level b { color: var(--ink); font-size: 14px; }
+.level small { font-size: 12px; }
+.btn { border-radius: 8px; min-height: 44px; }
+.btn.red { background: var(--red); }
+.submit-line { flex-direction: column; align-items: stretch; gap: 9px; }
+.submit-line .btn { min-height: 48px; font-size: 15px; }
+.side-body { padding: 20px; }
+.stat { background: #fff; min-height: 52px; }
+.access { background: #fff; border-color: var(--line); }
+.tab-panel { padding-bottom: 10px; }
+.toolbar { border-bottom: 0; padding: 18px 24px 10px; }
+.pager { flex: 1; max-width: 380px; }
+.pager strong { flex: 1; background: #edf0f5; border-radius: 8px; padding: 10px 8px; }
+.sbtn { min-width: 42px; min-height: 42px; }
+.ticket, .ticket:last-child {
+  margin: 12px 24px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+  position: relative;
+}
+.ticket::before { content: ''; position: absolute; left: 8px; top: 9px; bottom: 9px; width: 5px; border-radius: 4px; background: #a1aebc; }
+.ticket:has(.badge.orange)::before { background: #ee8b19; }
+.ticket:has(.badge.blue)::before { background: #2474d7; }
+.ticket:has(.badge.green)::before { background: #329353; }
+.ticket summary, .rowbtn { padding: 16px 16px 16px 25px; gap: 12px; }
+.ticket-info strong { font-size: 16px; line-height: 1.3; }
+.ticket-info small { font-size: 12px; }
+.detail { padding-left: 25px; }
+.badge { border-radius: 7px; padding: 6px 10px; font-size: 12px; }
+.badge::before { display: none; }
+.orange { color: #8c4507; background: #ffedd7; }
+.blue { color: #1d51a3; background: #dceaff; }
+.green { color: #256238; background: #e2f4e6; }
+.login { margin-top: 0; }
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (max-width: 850px) {
+  .top-inner { gap: 14px; }
+  .brand { gap: 10px; }
+  .brand img { width: 106px; }
+  .brand-name { padding-left: 10px; font-size: 14px; }
+  .top nav a { padding-inline: 12px; }
+  .panel-body, .panel-head { padding: 18px; }
+}
+@media (max-width: 690px) {
+  .top-inner, main, footer { width: calc(100% - 28px); }
+  .top-inner { height: auto; padding: 12px 0; gap: 10px 7px; }
+  .brand { gap: 9px; }
+  .brand img { width: 94px; }
+  .brand-name { font-size: 13px; padding-left: 9px; }
+  .admin-link { padding: 8px 10px; min-height: 38px; font-size: 12px; margin-left: auto; }
+  .top nav { width: 100%; height: auto; margin: 0; padding: 4px; gap: 4px; }
+  .top nav a { width: 50%; justify-content: center; font-size: 14px; padding: 10px 6px; }
+  main { padding-top: 14px; }
+  .layout { grid-template-columns: 1fr; gap: 14px; }
+  .panel-head { padding: 16px; gap: 10px; }
+  .panel-head h2 { font-size: 23px; line-height: 1.2; }
+  .panel-head p { font-size: 12px; }
+  .iconbox { width: 38px; height: 38px; }
+  .panel-body { padding: 16px; }
+  .grid2 { gap: 12px; }
+  .field, legend { font-size: 13px; }
+  .field input, .field select, .field textarea { font-size: 16px; }
+  .level { padding: 10px; }
+  .toolbar { padding: 14px 14px 8px; }
+  .pager { flex-basis: 100%; max-width: none; }
+  .ticket, .ticket:last-child { margin: 10px 12px; }
+  .ticket summary, .rowbtn { padding: 13px 11px 13px 22px; flex-wrap: wrap; gap: 8px; }
+  .ticket-info { min-width: 105px; }
+  .ticket-info strong { font-size: 15px; }
+  .ticket-info small { font-size: 11px; }
+  .badge { font-size: 11px; padding: 5px 7px; }
+  .detail { padding-left: 22px; }
+  .submit-line .btn { font-size: 15px; }
+}
+@media (max-width: 380px) {
+  .brand img { width: 83px; }
+  .brand-name { font-size: 12px; padding-left: 6px; }
+  .brand { gap: 6px; }
+  .admin-link { padding-inline: 7px; font-size: 11px; }
+  .levels { grid-template-columns: 1fr; }
+  .top nav a { font-size: 13px; }
+}
