@@ -8,7 +8,7 @@ import {
   esc,
   mailOf,
 } from "./common.js";
-import { icon } from "./icons.js";
+import { icon } from "./icons.js?v=operationnel-clair-2";
 const $ = (s) => document.querySelector(s),
   view = $("#view"),
   dlg = $("#dialog");
@@ -126,6 +126,50 @@ const btn = (a, txt, sym, css = "outline") =>
   (sym ? icon(sym) : "") +
   txt +
   "</button>";
+const problemCategories = [
+  { key: "bip", label: "BIP", symbol: "pager" },
+  { key: "tph", label: "TPH", symbol: "radio" },
+  { key: "ber", label: "BER", symbol: "vehicleRadio" },
+  { key: "it", label: "Informatique", symbol: "computer" },
+  { key: "other", label: "Autre", symbol: "more" },
+];
+function categoryOf(type) {
+  if (!type) return "";
+  if (/^BIP\b/i.test(type)) return "bip";
+  if (/^TPH\b/i.test(type)) return "tph";
+  if (/^BER\b/i.test(type)) return "ber";
+  if (/^(Session|Internet|Application|Informatique|Logiciel)\b/i.test(type)) return "it";
+  return "other";
+}
+function problemPicker(types, selected = "") {
+  const group = categoryOf(selected);
+  const groups = problemCategories.filter(c => types.some(t => categoryOf(t) === c.key));
+  const multiple = group && types.filter(t => categoryOf(t) === group).length > 1;
+  return '<fieldset class="problem-picker"><legend>Type de problème <em>*</em></legend><div class="category-grid">' +
+    groups.map(c => '<button type="button" class="category-btn" data-category="' + c.key +
+      '" aria-pressed="' + (group === c.key) + '">' + icon(c.symbol) + '<span>' +
+      c.label + '</span></button>').join("") +
+    '</div><label class="field category-select' + (multiple ? ' shown' : '') +
+    '"><span>Précisez le type de problème</span><select name="type" required><option value="">Sélectionner un type de problème</option>' +
+    types.map(v => '<option value="' + esc(v) + '"' + (selected === v ? ' selected' : '') +
+      '>' + esc(v) + '</option>').join("") + '</select></label></fieldset>';
+}
+function showCategory(picker, group, chooseSingle = true) {
+  const select = picker.querySelector("select");
+  const options = [...select.options].filter(o => o.value && (!group || categoryOf(o.value) === group));
+  picker.querySelectorAll("[data-category]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.category === group)));
+  for (const option of select.options) {
+    const excluded = option.value && group && categoryOf(option.value) !== group;
+    option.hidden = Boolean(excluded);
+    option.disabled = Boolean(excluded);
+  }
+  if (chooseSingle && options.length === 1) select.value = options[0].value;
+  else if (!options.some(o => o.value === select.value)) select.value = "";
+  const visible = !group || options.length > 1;
+  select.closest(".category-select").classList.toggle("shown", visible);
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+  if (visible && chooseSingle) select.focus();
+}
 function form(t = {}, admin = false) {
   const name = t.last !== undefined ? t : remember();
   const types = [...new Set([...boot.types, ...(t.type ? [t.type] : [])])];
@@ -145,20 +189,9 @@ function form(t = {}, admin = false) {
       : "") +
     '<hr class="division">' +
     section("tool", "Détails du problème") +
-    '<div class="stack"><label class="field"><span>Type de problème <em>*</em></span><select name="type" required><option value="">Sélectionner un type de problème</option>' +
-    types
-      .map(
-        (v) =>
-          "<option " +
-          (t.type === v ? "selected " : "") +
-          'value="' +
-          esc(v) +
-          '">' +
-          esc(v) +
-          "</option>",
-      )
-      .join("") +
-    '</select></label><div class="prec" ' +
+    '<div class="stack">' +
+    problemPicker(types, t.type) +
+    '<div class="prec" ' +
     (t.type === "Autres" ? "" : "hidden") +
     ">" +
     field(
@@ -237,21 +270,23 @@ function badge(s) {
   return '<span class="badge ' + colors[s] + '">' + states[s] + "</span>";
 }
 function row(t, admin) {
+  const category = problemCategories.find(c => c.key === categoryOf(t.type));
   const body =
-    '<span class="ticket-info"><strong>' +
+    '<span class="ticket-info"><span class="ticket-kind">' +
+    icon(category?.symbol || "tool") + "<strong>" +
     esc(t.type) +
     (t.type === "Autres" ? " · " + esc(t.precision) : "") +
-    "</strong><small>" +
+    "</strong></span><span class=\"ticket-meta\"><small><b>" +
     esc(t.last) +
     " " +
     esc(t.first) +
-    " · " +
-    stamp(t.created) +
+    "</b></small><small>" +
+    icon("calendar") + " " + stamp(t.created) +
     " · Niveau " +
     esc(t.level) +
     "</small>" +
     (t.resolved ? "<small>Résolue le " + stamp(t.resolved) + "</small>" : "") +
-    "</span>" +
+    "</span></span>" +
     badge(t.status) +
     (admin && t.status === "pending" ? (t.delivery === "prepared" ? " Reprendre le mail " : " Vérifier ") : "") + icon("right");
   return admin
@@ -464,11 +499,26 @@ async function openSettings() {
       '</textarea></label><p class="small">« Autres » reste disponible pour les cas particuliers.</p><button class="btn">Enregistrer les paramètres</button></form>',
   );
 }
+document.addEventListener("click", (e) => {
+  const button = e.target.closest("[data-category]");
+  if (button) showCategory(button.closest(".problem-picker"), button.dataset.category);
+});
+document.addEventListener("invalid", (e) => {
+  if (e.target.name === "type") {
+    const picker = e.target.closest(".problem-picker");
+    if (picker) showCategory(picker, "", false);
+  }
+}, true);
 document.addEventListener("change", (e) => {
   if (e.target.name === "type") {
     const f = e.target.form,
       p = f.querySelector(".prec"),
       on = e.target.value === "Autres";
+    const picker = e.target.closest(".problem-picker");
+    if (picker && e.target.value) {
+      const active = categoryOf(e.target.value);
+      picker.querySelectorAll("[data-category]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.category === active)));
+    }
     p.hidden = !on;
     p.querySelector("input").required = on;
     if (on) p.querySelector("input").focus();
