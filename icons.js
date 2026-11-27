@@ -1,4 +1,10 @@
 const paths = {
+  pager: '<rect x="3" y="7" width="18" height="12" rx="3"/><rect x="6" y="10" width="9" height="5" rx="1"/><path d="M18 11h.01M18 15h.01M7 7V5h8v2"/>',
+  radio: '<rect x="7" y="6" width="10" height="16" rx="2"/><path d="M9 6V2m6 4V4M10 14h4m-4 3h4"/><rect x="10" y="9" width="4" height="3" rx=".5"/>',
+  vehicleRadio: '<rect x="2" y="8" width="15" height="10" rx="2"/><rect x="5" y="11" width="7" height="3" rx=".5"/><path d="M14 12h.01M5 16h5m7-1c1 5 5 5 4 0"/><rect x="19" y="5" width="3" height="10" rx="1"/>',
+  computer: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 17v4m-5 0h10"/>',
+  more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
+  report: '<path d="M4 10v4h4l10 5V5L8 10zm4 4 2 6m11-11v6"/>',
   ticket:
     '<path d="M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4z"/><path d="M14 7v2m0 3v1m0 3v1"/>',
   list: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M10 9h6m-6 5h6M7 9h.01M7 14h.01"/>',
