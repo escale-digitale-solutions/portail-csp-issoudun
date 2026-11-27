@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#102744" />
+    <title>Assistance CSP Issoudun</title>
+    <link rel="icon" href="assets/ecusson-sdis36.png" />
+    <link rel="stylesheet" href="style.css" />
+    <script defer src="qr.js"></script>
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <header class="top">
+      <div class="top-inner">
+        <a href="#nouvelle" class="brand" aria-label="SDIS 36 — Accueil"
+          ><img src="assets/logo-sdis36.png" alt="SDIS 36"
+        /></a>
+        <nav aria-label="Navigation principale">
+          <a href="#nouvelle" data-tab="nouvelle"
+            ><i data-i="ticket"></i>Nouvelle demande</a
+          ><a href="#suivi" data-tab="suivi"
+            ><i data-i="list"></i>Suivi des demandes</a
+          >
+        </nav>
+        <a class="admin-link" href="#referent" data-tab="referent"
+          ><i data-i="lock"></i><span>Espace référent</span></a
+        >
+      </div>
+    </header>
+    <main>
+      <section class="hero">
+        <div class="hero-text">
+          <div class="hero-tag"><span></span>CSP ISSOUDUN</div>
+          <h1>Portail d’assistance</h1>
+          <p>Signalez un problème technique et suivez sa prise en charge.</p>
+        </div>
+      </section>
+      <div id="view" aria-live="off"><p>Chargement du portail…</p></div>
+    </main>
+    <footer>
+      <div><span class="tricolor"></span>SDIS 36 <b>·</b> CSP Issoudun</div>
+      <span>Assistance technique</span>
+    </footer>
+    <dialog id="dialog"><div id="dialog-body"></div></dialog>
+    <div class="notice" id="notice" role="status" hidden></div>
+  </body>
+</html>

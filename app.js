@@ -1,0 +1,606 @@
+import { api, shareURL } from "./api.js";
+import {
+  monthKey,
+  monthLabel,
+  stamp,
+  states,
+  levels,
+  esc,
+  mailOf,
+} from "./common.js";
+import { icon } from "./icons.js";
+const $ = (s) => document.querySelector(s),
+  view = $("#view"),
+  dlg = $("#dialog");
+const colors = { pending: "orange", accepted: "blue", resolved: "green" },
+  symbols = { pending: "clock", accepted: "activity", resolved: "check" };
+const plurals = {
+  pending: "En cours",
+  accepted: "Validées",
+  resolved: "Résolues",
+};
+const dateTitle = (m) => monthLabel(m).replace(/^./, (c) => c.toUpperCase());
+const formURL = shareURL();
+let boot,
+  month = monthKey(),
+  filter = "pending",
+  tickets = [],
+  limit = 50,
+  requestKey = crypto.randomUUID(),
+  revision = 0,
+  success = false,
+  toastTimer,
+  activeTrigger;
+const storage = "csp.identity.v1";
+function remember() {
+  try {
+    return JSON.parse(localStorage.getItem(storage)) || {};
+  } catch {
+    return {};
+  }
+}
+function notice(msg) {
+  const n = $("#notice");
+  n.textContent = msg;
+  n.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (n.hidden = true), 5000);
+}
+function errorBox(host, msg) {
+  let p = host.querySelector(".form-msg");
+  if (!p) {
+    p = document.createElement("p");
+    p.className = "form-msg";
+    p.setAttribute("role", "alert");
+    host.prepend(p);
+  }
+  p.textContent = msg;
+  p.scrollIntoView({ block: "nearest" });
+}
+function close() {
+  if (dlg.open) dlg.close();
+}
+dlg.addEventListener(
+  "close",
+  () => activeTrigger?.isConnected && activeTrigger.focus(),
+);
+function dialog(title, content) {
+  if (!dlg.open) activeTrigger = document.activeElement;
+  $("#dialog-body").innerHTML =
+    '<div class="dlg"><header><h2>' +
+    esc(title) +
+    '</h2><button class="sbtn" data-act="close" aria-label="Fermer">' +
+    icon("x") +
+    "</button></header>" +
+    content +
+    "</div>";
+  if (!dlg.open) dlg.showModal();
+}
+function head(sym, title, subtitle) {
+  return (
+    '<div class="panel-head"><span class="iconbox">' +
+    icon(sym) +
+    "</span><div><h2>" +
+    esc(title) +
+    "</h2><p>" +
+    esc(subtitle) +
+    "</p></div></div>"
+  );
+}
+function field(
+  name,
+  title,
+  placeholder,
+  max,
+  value = "",
+  type = "text",
+  required = true,
+) {
+  return (
+    '<label class="field"><span>' +
+    title +
+    (required ? " <em>*</em>" : "") +
+    '</span><input type="' +
+    type +
+    '" name="' +
+    name +
+    '" maxlength="' +
+    max +
+    '" ' +
+    (required ? "required " : "") +
+    'placeholder="' +
+    esc(placeholder) +
+    '" value="' +
+    esc(value) +
+    '"></label>'
+  );
+}
+const section = (sym, title) =>
+  '<h3 class="section-label">' + icon(sym) + title + "</h3>";
+const btn = (a, txt, sym, css = "outline") =>
+  '<button type="button" class="btn ' +
+  css +
+  '" data-act="' +
+  a +
+  '">' +
+  (sym ? icon(sym) : "") +
+  txt +
+  "</button>";
+function form(t = {}, admin = false) {
+  const name = t.last !== undefined ? t : remember();
+  const types = [...new Set([...boot.types, ...(t.type ? [t.type] : [])])];
+  return (
+    section("user", "Identité de l’agent") +
+    '<div class="grid2">' +
+    field("last", "Nom", "Votre nom", 80, name.last) +
+    field("first", "Prénom", "Votre prénom", 80, name.first) +
+    field("number", "Matricule", "Votre matricule", 32, name.number) +
+    '<label class="field"><span>Centre</span><span class="locked"><input value="CSP Issoudun" readonly>' +
+    icon("lock") +
+    "</span></label></div>" +
+    (!admin
+      ? '<label class="check"><input type="checkbox" name="remember" ' +
+        (name.last ? "checked" : "") +
+        ">Mémoriser mes informations sur cet appareil</label>"
+      : "") +
+    '<hr class="division">' +
+    section("tool", "Détails du problème") +
+    '<div class="stack"><label class="field"><span>Type de problème <em>*</em></span><select name="type" required><option value="">Sélectionner un type de problème</option>' +
+    types
+      .map(
+        (v) =>
+          "<option " +
+          (t.type === v ? "selected " : "") +
+          'value="' +
+          esc(v) +
+          '">' +
+          esc(v) +
+          "</option>",
+      )
+      .join("") +
+    '</select></label><div class="prec" ' +
+    (t.type === "Autres" ? "" : "hidden") +
+    ">" +
+    field(
+      "precision",
+      "Précision",
+      "Précisez le type de problème",
+      150,
+      t.precision,
+      "text",
+      t.type === "Autres",
+    ).replace("Précision</span>", "Précision <em>*</em></span>") +
+    '</div><fieldset><legend>Niveau d’urgence <em>*</em></legend><div class="levels">' +
+    Object.entries(levels)
+      .map(
+        ([v, d]) =>
+          '<label class="level"><input required type="radio" name="level" value="' +
+          v +
+          '" ' +
+          (String(t.level) === v ? "checked" : "") +
+          "><span><b>Niveau " +
+          v +
+          "</b><small>" +
+          esc(d) +
+          "</small></span></label>",
+      )
+      .join("") +
+    '</div></fieldset><label class="field"><span>Observation <em>*</em></span><textarea required maxlength="4000" name="observation" placeholder="Décrivez le problème rencontré…">' +
+    esc(t.observation) +
+    "</textarea></label></div>"
+  );
+}
+function side(list) {
+  return (
+    '<aside class="side"><section class="panel"><div class="side-body"><div class="side-head">' +
+    icon("chart") +
+    '<h2>Suivi du mois</h2></div><p class="month">' +
+    dateTitle(monthKey()) +
+    '</p><div class="statlist">' +
+    Object.keys(states)
+      .map(
+        (k) =>
+          '<div class="stat"><span class="stat-icon ' +
+          colors[k] +
+          '">' +
+          icon(symbols[k]) +
+          "</span>" +
+          plurals[k] +
+          "<strong>" +
+          list.filter((t) => t.status === k).length +
+          "</strong></div>",
+      )
+      .join("") +
+    '</div></div><a class="side-cta" href="#suivi">Voir les demandes ' +
+    icon("arrow") +
+    '</a></section><section class="access"><div class="qr-tile"><canvas class="qr"></canvas></div><div><h3>Accès par QR code</h3><p>Le formulaire sur votre téléphone.</p><button class="text-btn" data-act="qr">Afficher le QR code</button></div></section>' +
+    demoNote() +
+    "</aside>"
+  );
+}
+const demoNote = () =>
+  boot.demo
+    ? '<p class="demo-note">' +
+      icon("info") +
+      "Démonstration privée · données fictives sur cet appareil.</p>"
+    : "";
+async function qr() {
+  for (const canvas of document.querySelectorAll("canvas.qr"))
+    await QR.toCanvas(canvas, formURL, {
+      width: 300,
+      margin: 4,
+      errorCorrectionLevel: "M",
+      color: { dark: "#102943", light: "#ffffff" },
+    });
+}
+function badge(s) {
+  return '<span class="badge ' + colors[s] + '">' + states[s] + "</span>";
+}
+function row(t, admin) {
+  const body =
+    '<span class="ticket-info"><strong>' +
+    esc(t.type) +
+    (t.type === "Autres" ? " · " + esc(t.precision) : "") +
+    "</strong><small>" +
+    esc(t.last) +
+    " " +
+    esc(t.first) +
+    " · " +
+    stamp(t.created) +
+    " · Niveau " +
+    esc(t.level) +
+    "</small>" +
+    (t.resolved ? "<small>Résolue le " + stamp(t.resolved) + "</small>" : "") +
+    "</span>" +
+    badge(t.status) +
+    (admin && t.status === "pending" ? (t.delivery === "prepared" ? " Reprendre le mail " : " Vérifier ") : "") + icon("right");
+  return admin
+    ? '<div class="ticket"><button class="rowbtn" data-act="ticket" data-id="' +
+        esc(t.id) +
+        '">' +
+        body +
+        "</button></div>"
+    : '<details class="ticket"><summary>' +
+        body +
+        '</summary><p class="detail"><strong>Observation</strong>\n' +
+        esc(t.observation) +
+        "</p></details>";
+}
+const empty = (title, text) =>
+  '<div class="empty">' +
+  icon("list") +
+  "<h3>" +
+  title +
+  "</h3><p>" +
+  text +
+  "</p></div>";
+function go() {
+  return ["suivi", "referent"].includes(location.hash.slice(1))
+    ? location.hash.slice(1)
+    : "nouvelle";
+}
+async function render() {
+  const seq = ++revision,
+    page = go();
+  close();
+  document.querySelectorAll("[data-tab]").forEach((a) => {
+    const on = a.dataset.tab === page;
+    a.classList.toggle("active", on);
+    if (on) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  });
+  try {
+    boot = await api("bootstrap");
+    if (seq !== revision) return;
+    if (page === "nouvelle") {
+      const list = await api("month?m=" + monthKey());
+      if (seq !== revision) return;
+      const body = success
+        ? '<div class="success" role="status"><h3>Votre demande a bien été transmise !</h3><p>Le plus vieux sapeur de France va bientôt s’en occuper. Vous pouvez suivre votre demande dans le tableau. Elle apparaît « En cours » jusqu’à ce que le référent confirme son envoi au service concerné. Elle passe alors à « Validée ».</p></div><div class="buttons"><a class="btn light" href="#suivi">Voir les demandes</a>' +
+          btn("new", "Nouvelle demande", "plus") +
+          "</div>"
+        : '<form id="request">' +
+          form() +
+          '<div class="submit-line"><span class="required-note">* Champs obligatoires</span><button class="btn red">' +
+          icon("send") +
+          "Envoyer la demande</button></div></form>";
+      view.innerHTML =
+        '<div class="layout"><section class="panel">' +
+        head(
+          "ticket",
+          "Nouvelle demande",
+          "Renseignez les informations ci-dessous pour signaler un problème.",
+        ) +
+        '<div class="panel-body stack">' +
+        body +
+        "</div></section>" +
+        side(list) +
+        "</div>";
+      await qr();
+    } else if (page === "suivi") {
+      const list = await api("month?m=" + month);
+      if (seq !== revision) return;
+      view.innerHTML =
+        '<section class="panel tab-panel">' +
+        head(
+          "list",
+          "Suivi des demandes",
+          "Consultez les signalements du centre. Ouvrez une demande pour lire son observation.",
+        ) +
+        '<div class="toolbar"><div class="pager"><button class="sbtn" aria-label="Mois précédent" data-act="prev">' +
+        icon("left") +
+        "</button><strong>" +
+        dateTitle(month) +
+        '</strong><button class="sbtn" aria-label="Mois suivant" data-act="next" ' +
+        (month >= monthKey() ? "disabled" : "") +
+        ">" +
+        icon("right") +
+        '</button></div><span class="small">' +
+        list.length +
+        " demande" +
+        (list.length > 1 ? "s" : "") +
+        "</span></div>" +
+        (list.length
+          ? list.map((t) => row(t, false)).join("")
+          : empty(
+              "Aucune demande ce mois-ci",
+              "Les signalements de ce mois apparaîtront ici.",
+            )) +
+        "</section>" +
+        demoNote();
+    } else if (!boot.admin) {
+      view.innerHTML =
+        '<section class="panel login">' +
+        head(
+          "lock",
+          "Espace référent",
+          "Connectez-vous pour traiter les demandes.",
+        ) +
+        '<div class="panel-body"><form id="login" class="stack">' +
+        field("login", "Identifiant", "Votre identifiant", 80) +
+        field(
+          "password",
+          "Mot de passe",
+          "Votre mot de passe",
+          512,
+          "",
+          "password",
+        ) +
+        '<button class="btn">Se connecter</button></form>' +
+        "</div></section>";
+      $("#login [name=login]").autocomplete = "username";
+      $("#login [name=password]").autocomplete = "current-password";
+    } else {
+      tickets = await api("admin/list");
+      if (seq !== revision) return;
+      const items =
+        filter === "pending"
+          ? tickets.filter((t) => t.status === "pending")
+          : tickets;
+      view.innerHTML =
+        '<section class="panel tab-panel">' +
+        head(
+          "lock",
+          "Espace référent",
+          "Vérifiez les demandes, préparez le mail et confirmez son envoi.",
+        ) +
+        '<div class="toolbar"><div class="filters"><button class="filter ' +
+        (filter === "pending" ? "on" : "") +
+        '" data-act="pending">À traiter (' +
+        tickets.filter((t) => t.status === "pending").length +
+        ')</button><button class="filter ' +
+        (filter === "all" ? "on" : "") +
+        '" data-act="all">Historique complet</button></div><div class="buttons">' +
+        btn("settings", "Paramètres", "gear", "light") +
+        btn("logout", "Déconnexion", "out") +
+        "</div></div>" +
+        (items.length
+          ? items
+              .slice(0, limit)
+              .map((t) => row(t, true))
+              .join("")
+          : empty(
+              "Aucune demande à afficher",
+              filter === "pending"
+                ? "Toutes les demandes ont été vérifiées."
+                : "Les demandes seront conservées dans cet historique.",
+            )) +
+        (items.length > limit
+          ? '<div class="list-end">' +
+            btn("more", "Afficher la suite", "plus") +
+            "</div>"
+          : "") +
+        "</section>" +
+        demoNote();
+    }
+  } catch (e) {
+    if (seq === revision) {
+      view.innerHTML =
+        '<div class="panel panel-body tab-panel"><p role="alert">' +
+        esc(e.message) +
+        "</p>" +
+        btn("refresh", "Réessayer", "arrow") +
+        "</div>";
+    }
+  }
+}
+function ticketDialog(t, editing=false) {
+  const waiting=t.status==="pending"&&(t.delivery!=="prepared"||editing);
+  const mail=mailOf(t);
+  const data=waiting?'<form id="validate" data-id="'+esc(t.id)+'">'+form(t,true)+'<div class="submit-line"><span class="required-note">Prépare le mail à copier.</span><button class="btn red">'+icon("check")+'Valider</button></div></form>':
+    '<div class="stack"><label class="field"><span>Objet du mail</span><input id="mail-subject" readonly value="'+esc(mail.subject)+'"></label><div class="buttons">'+btn("copy-subject","Copier l’objet","list","light")+'</div><label class="field"><span>Message prêt à coller</span><textarea rows="12" id="mail-body" readonly>'+esc(mail.text)+'</textarea></label><div class="buttons">'+btn("copy","Copier le message","list","red")+'</div>'+
+    (t.status==="pending"?'<p class="small">Collez le message dans votre messagerie. Après l’envoi, confirmez-le ici pour passer la demande à « Validée ».</p><div class="buttons">'+btn("sent","J’ai envoyé le mail","check")+btn("edit","Modifier la demande","tool","light")+'</div>': t.status==="accepted"?btn("resolve","Marquer comme résolue","check"):"")+'</div>';
+  dialog(
+    "Détail de la demande",
+    '<div id="ticket" data-id="' +
+      esc(t.id) +
+      '"><p class="small">' +
+      stamp(t.created) +
+      " · " +
+      badge(t.status) +
+      '</p><hr class="division">' +
+      data +
+      "</div>",
+  );
+}
+async function openSettings() {
+  const c = await api("admin/settings");
+  dialog(
+    "Paramètres",
+    '<form class="stack" id="settings">' +
+      section("user", "Compte référent") +
+      field("login", "Identifiant", "Identifiant", 80, c.login) +
+      field(
+        "password",
+        "Nouveau mot de passe",
+        "Laisser vide pour conserver le mot de passe",
+        512,
+        "",
+        "password",
+        false,
+      ) +
+      '<label class="field"><span>Types de problème · un par ligne</span><textarea name="types" rows="7" required>' +
+      esc(c.types.join("\n")) +
+      '</textarea></label><p class="small">« Autres » reste disponible pour les cas particuliers.</p><button class="btn">Enregistrer les paramètres</button></form>',
+  );
+}
+document.addEventListener("change", (e) => {
+  if (e.target.name === "type") {
+    const f = e.target.form,
+      p = f.querySelector(".prec"),
+      on = e.target.value === "Autres";
+    p.hidden = !on;
+    p.querySelector("input").required = on;
+    if (on) p.querySelector("input").focus();
+  }
+  if (e.target.name === "remember" && !e.target.checked) {
+    try {
+      localStorage.removeItem(storage);
+    } catch {}
+  }
+});
+document.addEventListener("submit", async (e) => {
+  const f = e.target;
+  e.preventDefault();
+  const button = e.submitter;
+  button.disabled = true;
+  const data = Object.fromEntries(new FormData(f));
+  try {
+    if (f.id === "request") {
+      await api("submit", { ...data, key: requestKey });
+      try {
+        if (data.remember)
+          localStorage.setItem(
+            storage,
+            JSON.stringify({
+              last: data.last,
+              first: data.first,
+              number: data.number,
+            }),
+          );
+        else localStorage.removeItem(storage);
+      } catch {}
+      success = true;
+      requestKey = crypto.randomUUID();
+      await render();
+      $("#view").scrollIntoView({ block: "start" });
+    } else if (f.id === "login") {
+      await api("login", data);
+      await render();
+    } else if (f.id === "validate") {
+      const t = await api("admin/validate", { id: f.dataset.id, ...data });
+      await render();
+      ticketDialog(t);
+      notice("Le mail est prêt à copier.");
+    } else if (f.id === "settings") {
+      const r = await api("admin/settings", {
+        ...data,
+        types: data.types
+          .split("\n")
+          .map((s) => s.trim())
+          .filter(Boolean),
+      });
+      await render();
+      notice(
+        r.relogin
+          ? "Paramètres enregistrés. Reconnectez-vous."
+          : "Paramètres enregistrés.",
+      );
+    }
+  } catch (err) {
+    errorBox(f, err.message);
+  } finally {
+    button.disabled = false;
+  }
+});
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-act]");
+  if (!b || b.disabled) return;
+  const a = b.dataset.act;
+  try {
+    if (a === "close") close();
+    else if (a === "refresh") await render();
+    else if (a === "new") {
+      success = false;
+      await render();
+    } else if (a === "qr") {
+      dialog(
+        "QR code du formulaire",
+        '<div class="print-sheet"><img src="assets/logo-sdis36.png" alt="SDIS 36"><h2>Assistance CSP Issoudun</h2><p>Scannez pour signaler un problème technique.</p><canvas class="qr"></canvas><p class="small">' +
+          esc(formURL) +
+          "</p>" +
+          (boot.demo
+            ? '<p class="small">QR code de la démonstration privée.</p>'
+            : "") +
+          '</div><div class="buttons">' +
+          btn("print", "Imprimer", "print", "light") +
+          "</div>",
+      );
+      await qr();
+    } else if (a === "print") print();
+    else if (a === "prev" || a === "next") {
+      const d = new Date(month + "-15T12:00Z");
+      d.setUTCMonth(d.getUTCMonth() + (a === "prev" ? -1 : 1));
+      month = d.toISOString().slice(0, 7);
+      await render();
+    } else if (a === "logout") {
+      await api("admin/logout", {});
+      await render();
+    } else if (a === "pending" || a === "all") {
+      filter = a;
+      limit = 50;
+      await render();
+    } else if (a === "more") {
+      limit += 50;
+      await render();
+    } else if (a === "settings") await openSettings();
+    else if (a === "ticket")
+      ticketDialog(tickets.find((t) => t.id === b.dataset.id));
+    else if (a === "copy" || a === "copy-subject") {
+      const field = $(a === "copy" ? "#mail-body" : "#mail-subject");
+      try { await navigator.clipboard.writeText(field.value); }
+      catch { field.focus();field.select(); if(!document.execCommand("copy")) {notice("Texte sélectionné. Utilisez la commande Copier de votre appareil.");return;} }
+      notice(a === "copy" ? "Message copié." : "Objet copié.");
+    } else if (a === "edit") { ticketDialog(tickets.find(t=>t.id===$("#ticket").dataset.id),true); }
+    else if (a === "resolve" || a === "sent") {
+      b.disabled=true;
+      const t=await api("admin/"+a,{id:$("#ticket").dataset.id});
+      await render();ticketDialog(t);
+      notice(a==="sent"?"Envoi confirmé. La demande est validée.":"Demande marquée comme résolue.");
+    }
+  } catch (err) {
+    errorBox(dlg.open ? $("#dialog-body") : view, err.message);
+  } finally {
+    b.disabled = false;
+  }
+});
+window.addEventListener("hashchange", () => {
+  month = monthKey();
+  success = false;
+  render();
+  window.scrollTo(0, 0);
+});
+document
+  .querySelectorAll("[data-i]")
+  .forEach((n) => (n.outerHTML = icon(n.dataset.i)));
+render();
