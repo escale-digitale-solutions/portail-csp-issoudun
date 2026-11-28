@@ -8,7 +8,8 @@ import {
   esc,
   mailOf,
 } from "./common.js";
-import { icon } from "./icons.js?v=operationnel-clair-2";
+import { icon } from "./icons.js?v=referent-3";
+import { workbook } from "./export-xlsx.js?v=referent-3";
 const $ = (s) => document.querySelector(s),
   view = $("#view"),
   dlg = $("#dialog");
@@ -23,7 +24,8 @@ const dateTitle = (m) => monthLabel(m).replace(/^./, (c) => c.toUpperCase());
 const formURL = shareURL();
 let boot,
   month = monthKey(),
-  filter = "pending",
+  filter = "all",
+  search = "",
   tickets = [],
   limit = 50,
   requestKey = crypto.randomUUID(),
@@ -288,7 +290,7 @@ function row(t, admin) {
     (t.resolved ? "<small>Résolue le " + stamp(t.resolved) + "</small>" : "") +
     "</span></span>" +
     badge(t.status) +
-    (admin && t.status === "pending" ? (t.delivery === "prepared" ? " Reprendre le mail " : " Vérifier ") : "") + icon("right");
+    (admin ? '<span class="ticket-open">Ouvrir</span>' : "") + icon("right");
   return admin
     ? '<div class="ticket"><button class="rowbtn" data-act="ticket" data-id="' +
         esc(t.id) +
@@ -314,6 +316,45 @@ function go() {
     ? location.hash.slice(1)
     : "nouvelle";
 }
+function adminItems() {
+  const q = search.trim().toLocaleLowerCase("fr");
+  return tickets.filter(t => (filter === "all" || t.status === filter) &&
+    (!q || [t.last,t.first,t.number,t.type,t.observation,t.precision,stamp(t.created)].join(" ").toLocaleLowerCase("fr").includes(q)));
+}
+function renderAdminList() {
+  const list = $("#admin-list");
+  if (!list) return;
+  const items = adminItems();
+  $("#admin-count").textContent = items.length + " demande" + (items.length === 1 ? "" : "s");
+  list.innerHTML = items.length ? items.slice(0, limit).map(t => row(t, true)).join("") : empty("Aucune demande", "Aucune demande ne correspond à votre sélection.");
+  if (items.length > limit) list.innerHTML += '<div class="list-end">'+btn("more","Afficher la suite","plus")+'</div>';
+  document.querySelectorAll("[data-filter]").forEach(b => {
+    b.classList.toggle("on", b.dataset.filter === filter);
+    b.setAttribute("aria-pressed", String(b.dataset.filter === filter));
+  });
+}
+function adminOverview() {
+  const stats = [{id:"all",label:"Toutes",n:tickets.length},...Object.keys(states).map(id=>({id,label:plurals[id],n:tickets.filter(t=>t.status===id).length}))];
+  return '<section class="panel tab-panel admin-dashboard"><div class="admin-heading">' +
+    '<div><h2>Espace référent</h2><p class="small">Gérez et suivez les demandes du CSP Issoudun.</p></div><div class="buttons">' +
+    btn("export","Exporter Excel","download","red") + btn("settings","Paramètres","gear","light") + btn("logout","Déconnexion","out") +
+    '</div></div><div class="admin-stats">' + stats.map(s=>'<button type="button" data-filter="'+s.id+'" class="admin-stat '+(s.id==="all"?"":colors[s.id])+'"><span>'+s.label+'</span><strong>'+s.n+'</strong></button>').join("") +
+    '</div><div class="admin-search"><label class="field"><span class="sr-only">Rechercher une demande</span><input id="admin-search" type="search" placeholder="Rechercher un agent, une panne…" value="'+esc(search)+'"></label><span id="admin-count" class="small"></span></div><div id="admin-list"></div></section>';
+}
+function exportTickets() {
+  const rows = [["Identifiant","Date de demande","Nom","Prénom","Matricule","Centre","Niveau d’urgence","Type de problème","Précision","Observation","Statut","Date de résolution"],
+    ...tickets.map(t => [t.id,stamp(t.created),t.last,t.first,t.number,"CSP Issoudun","Niveau "+t.level,t.type,t.precision,t.observation,states[t.status],t.resolved?stamp(t.resolved):""])];
+  const url = URL.createObjectURL(workbook(rows));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "Signalements_CSP_Issoudun_"+monthKey()+"_"+new Date().toISOString().slice(8,10)+".xlsx";
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),3000);
+  notice("Historique complet exporté.");
+}
+
 async function render() {
   const seq = ++revision,
     page = go();
@@ -408,45 +449,8 @@ async function render() {
     } else {
       tickets = await api("admin/list");
       if (seq !== revision) return;
-      const items =
-        filter === "pending"
-          ? tickets.filter((t) => t.status === "pending")
-          : tickets;
-      view.innerHTML =
-        '<section class="panel tab-panel">' +
-        head(
-          "lock",
-          "Espace référent",
-          "Vérifiez les demandes, préparez le mail et confirmez son envoi.",
-        ) +
-        '<div class="toolbar"><div class="filters"><button class="filter ' +
-        (filter === "pending" ? "on" : "") +
-        '" data-act="pending">À traiter (' +
-        tickets.filter((t) => t.status === "pending").length +
-        ')</button><button class="filter ' +
-        (filter === "all" ? "on" : "") +
-        '" data-act="all">Historique complet</button></div><div class="buttons">' +
-        btn("settings", "Paramètres", "gear", "light") +
-        btn("logout", "Déconnexion", "out") +
-        "</div></div>" +
-        (items.length
-          ? items
-              .slice(0, limit)
-              .map((t) => row(t, true))
-              .join("")
-          : empty(
-              "Aucune demande à afficher",
-              filter === "pending"
-                ? "Toutes les demandes ont été vérifiées."
-                : "Les demandes seront conservées dans cet historique.",
-            )) +
-        (items.length > limit
-          ? '<div class="list-end">' +
-            btn("more", "Afficher la suite", "plus") +
-            "</div>"
-          : "") +
-        "</section>" +
-        demoNote();
+      view.innerHTML = adminOverview() + demoNote();
+      renderAdminList();
     }
   } catch (e) {
     if (seq === revision) {
@@ -459,24 +463,23 @@ async function render() {
     }
   }
 }
-function ticketDialog(t, editing=false) {
-  const waiting=t.status==="pending"&&(t.delivery!=="prepared"||editing);
-  const mail=mailOf(t);
-  const data=waiting?'<form id="validate" data-id="'+esc(t.id)+'">'+form(t,true)+'<div class="submit-line"><span class="required-note">Prépare le mail à copier.</span><button class="btn red">'+icon("check")+'Valider</button></div></form>':
-    '<div class="stack"><label class="field"><span>Objet du mail</span><input id="mail-subject" readonly value="'+esc(mail.subject)+'"></label><div class="buttons">'+btn("copy-subject","Copier l’objet","list","light")+'</div><label class="field"><span>Message prêt à coller</span><textarea rows="12" id="mail-body" readonly>'+esc(mail.text)+'</textarea></label><div class="buttons">'+btn("copy","Copier le message","list","red")+'</div>'+
-    (t.status==="pending"?'<p class="small">Collez le message dans votre messagerie. Après l’envoi, confirmez-le ici pour passer la demande à « Validée ».</p><div class="buttons">'+btn("sent","J’ai envoyé le mail","check")+btn("edit","Modifier la demande","tool","light")+'</div>': t.status==="accepted"?btn("resolve","Marquer comme résolue","check"):"")+'</div>';
-  dialog(
-    "Détail de la demande",
-    '<div id="ticket" data-id="' +
-      esc(t.id) +
-      '"><p class="small">' +
-      stamp(t.created) +
-      " · " +
-      badge(t.status) +
-      '</p><hr class="division">' +
-      data +
-      "</div>",
-  );
+function ticketDialog(t, editing = false) {
+  if (!t) { notice("Cette demande n’est plus disponible."); return; }
+  const mail = mailOf(t);
+  const title = t.type + " · " + t.last + " " + t.first;
+  const details = '<div class="admin-ticket-meta"><span>'+esc(stamp(t.created))+'</span>'+badge(t.status)+'<span>Niveau '+esc(t.level)+'</span><span>Matricule '+esc(t.number)+'</span></div>' +
+    '<div class="admin-observation"><strong>Observation</strong><p>'+esc(t.observation)+'</p></div>';
+  const data = editing ? '<form id="validate" data-id="'+esc(t.id)+'">'+form(t,true)+'<div class="submit-line"><button class="btn red">Enregistrer les informations</button></div></form>' :
+    '<form id="admin-ticket-form" class="stack" data-id="'+esc(t.id)+'">'+
+    '<div class="admin-status-picker"><label class="field"><span>Statut de la demande</span><select name="status">'+Object.entries(states).map(([status,label])=>'<option value="'+status+'"'+(t.status===status?' selected':'')+'>'+esc(label)+'</option>').join("")+'</select></label><button class="btn outline" type="submit">'+icon("check")+'Changer le statut</button></div>'+
+    '<div class="admin-mail-heading"><h3>Mail d’intervention</h3><p class="small">Modifiez le texte puis copiez-le dans votre messagerie.</p></div>'+
+    '<label class="field"><span>Objet du mail</span><input id="mail-subject" name="mailSubject" maxlength="500" required value="'+esc(t.mailSubject??mail.subject)+'"></label>'+
+    '<div class="buttons">'+btn("copy-subject","Copier l’objet","list","light")+'</div>'+
+    '<label class="field"><span>Message</span><textarea id="mail-body" name="mailBody" rows="10" maxlength="12000" required>'+esc(t.mailBody??mail.text)+'</textarea></label>'+
+    '<div class="buttons">'+btn("copy","Copier le message","list","red")+btn("reset-mail","Réinitialiser le texte","refresh","light")+'</div>'+
+    '<div class="admin-status-actions"><div class="buttons"><button type="submit" class="btn">'+icon("check")+'Enregistrer le mail</button>'+(t.status==="pending"?'<button type="submit" class="btn red" data-status="accepted">'+icon("check")+'Valider (mail envoyé)</button>':'')+'</div></div>'+
+    '<div class="admin-bottom-actions">'+(t.status==="pending"?btn("edit","Modifier les informations","tool","light"):"")+btn("delete-ticket","Supprimer la demande","trash","danger")+'</div></form>';
+  dialog(title,'<div id="ticket" data-id="'+esc(t.id)+'">'+details+data+'</div>');
 }
 async function openSettings() {
   const c = await api("admin/settings");
@@ -562,6 +565,12 @@ document.addEventListener("submit", async (e) => {
       await render();
       ticketDialog(t);
       notice("Le mail est prêt à copier.");
+    } else if (f.id === "admin-ticket-form") {
+      const status = button.dataset.status || data.status;
+      const updated = await api("admin/save", {id:f.dataset.id,mailSubject:data.mailSubject,mailBody:data.mailBody,status});
+      await render();
+      ticketDialog(updated);
+      notice(status === "accepted" ? "Demande validée." : "Demande enregistrée.");
     } else if (f.id === "settings") {
       const r = await api("admin/settings", {
         ...data,
@@ -583,7 +592,12 @@ document.addEventListener("submit", async (e) => {
     button.disabled = false;
   }
 });
+document.addEventListener("input", e => {
+  if (e.target.id === "admin-search") { search = e.target.value; limit = 50; renderAdminList(); }
+});
 document.addEventListener("click", async (e) => {
+  const status = e.target.closest("[data-filter]");
+  if (status) { filter = status.dataset.filter; limit = 50; renderAdminList(); return; }
   const b = e.target.closest("[data-act]");
   if (!b || b.disabled) return;
   const a = b.dataset.act;
@@ -614,6 +628,7 @@ document.addEventListener("click", async (e) => {
       month = d.toISOString().slice(0, 7);
       await render();
     } else if (a === "logout") {
+      search = ""; filter = "all"; tickets = [];
       await api("admin/logout", {});
       await render();
     } else if (a === "pending" || a === "all") {
@@ -622,7 +637,7 @@ document.addEventListener("click", async (e) => {
       await render();
     } else if (a === "more") {
       limit += 50;
-      await render();
+      renderAdminList();
     } else if (a === "settings") await openSettings();
     else if (a === "ticket")
       ticketDialog(tickets.find((t) => t.id === b.dataset.id));
@@ -631,6 +646,20 @@ document.addEventListener("click", async (e) => {
       try { await navigator.clipboard.writeText(field.value); }
       catch { field.focus();field.select(); if(!document.execCommand("copy")) {notice("Texte sélectionné. Utilisez la commande Copier de votre appareil.");return;} }
       notice(a === "copy" ? "Message copié." : "Objet copié.");
+    } else if (a === "export") {
+      exportTickets();
+    } else if (a === "delete-ticket") {
+      if (!confirm("Supprimer définitivement cette demande ?")) return;
+      b.disabled = true;
+      await api("admin/delete", {id:$("#ticket").dataset.id});
+      await render();
+      notice("Demande supprimée.");
+    } else if (a === "reset-mail") {
+      if (!confirm("Remplacer le texte personnalisé par le mail type ?")) return;
+      const t = tickets.find(t=>t.id===$("#ticket").dataset.id);
+      const mail = mailOf(t);
+      $("#mail-subject").value = mail.subject;
+      $("#mail-body").value = mail.text;
     } else if (a === "edit") { ticketDialog(tickets.find(t=>t.id===$("#ticket").dataset.id),true); }
     else if (a === "resolve" || a === "sent") {
       b.disabled=true;
