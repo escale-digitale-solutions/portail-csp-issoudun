@@ -1,4 +1,7 @@
 const paths = {
+  download: '<path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14m-8 4v6m4-6v6"/>',
+  refresh: '<path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/>',
   pager: '<rect x="3" y="7" width="18" height="12" rx="3"/><rect x="6" y="10" width="9" height="5" rx="1"/><path d="M18 11h.01M18 15h.01M7 7V5h8v2"/>',
   radio: '<rect x="7" y="6" width="10" height="16" rx="2"/><path d="M9 6V2m6 4V4M10 14h4m-4 3h4"/><rect x="10" y="9" width="4" height="3" rx=".5"/>',
   vehicleRadio: '<rect x="2" y="8" width="15" height="10" rx="2"/><rect x="5" y="11" width="7" height="3" rx=".5"/><path d="M14 12h.01M5 16h5m7-1c1 5 5 5 4 0"/><rect x="19" y="5" width="3" height="10" rx="1"/>',
