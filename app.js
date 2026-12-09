@@ -7,7 +7,8 @@ import {
   levels,
   esc,
   mailOf,
-} from "./common.js";
+  savedMailOf,
+} from "./common.js?v=mail-4";
 import { icon } from "./icons.js?v=referent-3";
 import { workbook } from "./export-xlsx.js?v=referent-3";
 const $ = (s) => document.querySelector(s),
@@ -465,7 +466,7 @@ async function render() {
 }
 function ticketDialog(t, editing = false) {
   if (!t) { notice("Cette demande n’est plus disponible."); return; }
-  const mail = mailOf(t);
+  const mail = savedMailOf(t);
   const title = t.type + " · " + t.last + " " + t.first;
   const details = '<div class="admin-ticket-meta"><span>'+esc(stamp(t.created))+'</span>'+badge(t.status)+'<span>Niveau '+esc(t.level)+'</span><span>Matricule '+esc(t.number)+'</span></div>' +
     '<div class="admin-observation"><strong>Observation</strong><p>'+esc(t.observation)+'</p></div>';
@@ -473,11 +474,11 @@ function ticketDialog(t, editing = false) {
     '<form id="admin-ticket-form" class="stack" data-id="'+esc(t.id)+'">'+
     '<div class="admin-status-picker"><label class="field"><span>Statut de la demande</span><select name="status">'+Object.entries(states).map(([status,label])=>'<option value="'+status+'"'+(t.status===status?' selected':'')+'>'+esc(label)+'</option>').join("")+'</select></label><button class="btn outline" type="submit">'+icon("check")+'Changer le statut</button></div>'+
     '<div class="admin-mail-heading"><h3>Mail d’intervention</h3><p class="small">Modifiez le texte puis copiez-le dans votre messagerie.</p></div>'+
-    '<label class="field"><span>Objet du mail</span><input id="mail-subject" name="mailSubject" maxlength="500" required value="'+esc(t.mailSubject??mail.subject)+'"></label>'+
+    '<label class="field"><span>Objet du mail</span><input id="mail-subject" name="mailSubject" maxlength="500" required value="'+esc(mail.subject)+'"></label>'+
     '<div class="buttons">'+btn("copy-subject","Copier l’objet","list","light")+'</div>'+
-    '<label class="field"><span>Message</span><textarea id="mail-body" name="mailBody" rows="10" maxlength="12000" required>'+esc(t.mailBody??mail.text)+'</textarea></label>'+
+    '<label class="field"><span>Message</span><textarea id="mail-body" name="mailBody" rows="10" maxlength="12000" required>'+esc(mail.text)+'</textarea></label>'+
     '<div class="buttons">'+btn("copy","Copier le message","list","red")+btn("reset-mail","Réinitialiser le texte","refresh","light")+'</div>'+
-    '<div class="admin-status-actions"><div class="buttons"><button type="submit" class="btn">'+icon("check")+'Enregistrer le mail</button>'+(t.status==="pending"?'<button type="submit" class="btn red" data-status="accepted">'+icon("check")+'Valider (mail envoyé)</button>':'')+'</div></div>'+
+    (t.status === "pending" ? '<div class="admin-status-actions"><button type="submit" class="btn red" data-status="accepted">'+icon("check")+'Valider (mail envoyé)</button></div>' : '')+
     '<div class="admin-bottom-actions">'+(t.status==="pending"?btn("edit","Modifier les informations","tool","light"):"")+btn("delete-ticket","Supprimer la demande","trash","danger")+'</div></form>';
   dialog(title,'<div id="ticket" data-id="'+esc(t.id)+'">'+details+data+'</div>');
 }

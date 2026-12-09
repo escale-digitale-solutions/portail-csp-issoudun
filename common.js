@@ -51,17 +51,7 @@ export const monthLabel = (m) =>
   }).format(new Date(m + "-15T12:00:00Z"));
 export function mailOf(t) {
   const type = t.type + (t.type === "Autres" ? " — " + t.precision : "");
-  const subject =
-    "[Niveau " +
-    t.level +
-    "] " +
-    t.type +
-    " – " +
-    t.last +
-    " " +
-    t.first +
-    " – " +
-    stamp(t.created, false);
+  const subject = "demande d’intervention " + t.type;
   const fields = [
     ["Centre", "CSP Issoudun"],
     ["Nom", t.last],
@@ -78,7 +68,7 @@ export function mailOf(t) {
     intro +
     "\n\n" +
     fields.map(([k, v]) => k + " : " + v).join("\n") +
-    "\n\nCordialement,\nCSP Issoudun";
+    "\n\nCordialement,";
   const html =
     '<div lang="fr" style="font:15px/1.5 Arial,sans-serif;color:#172e49"><p>' +
     intro +
@@ -93,8 +83,20 @@ export function mailOf(t) {
           "</td></tr>",
       )
       .join("") +
-    "</table><p>Cordialement,<br>CSP Issoudun</p></div>";
+    "</table><p>Cordialement,</p></div>";
   return { subject, text, html };
+}
+// Keep edited drafts and sent mail. Refresh untouched legacy drafts on opening.
+export function savedMailOf(t) {
+  const mail = mailOf(t);
+  let subject = t.mailSubject ?? mail.subject;
+  let text = t.mailBody ?? mail.text;
+  if (t.status === "pending") {
+    const oldSubject = `[Niveau ${t.level}] ${t.type} – ${t.last} ${t.first} – ${stamp(t.created, false)}`;
+    if (subject === oldSubject) subject = mail.subject;
+    if (text === mail.text + "\nCSP Issoudun") text = mail.text;
+  }
+  return { subject, text };
 }
 export function normalized(input, types) {
   const take = (key, max, multi = false) => {

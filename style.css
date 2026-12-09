@@ -1375,8 +1375,6 @@ input[type=radio], input[type=checkbox] { accent-color: var(--nav); }
 .admin-mail-heading h3 { font-size: 17px; }
 #admin-ticket-form textarea { min-height: 200px; }
 .admin-status-actions { border-top: 1px solid var(--line); padding-top: 14px; display: grid; gap: 10px; }
-.admin-status-actions .buttons { align-items: stretch; }
-.admin-status-actions .buttons .btn { flex: 1 1 180px; }
 .admin-bottom-actions { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
 .btn.danger { background: #fff; color: #b31524; border: 1px solid #e3a8af; }
 dialog:has(#admin-ticket-form) { max-width: min(700px, 96vw); }
@@ -1400,4 +1398,40 @@ dialog:has(#admin-ticket-form) h2 { overflow-wrap: anywhere; font-size: 19px; }
   .admin-bottom-actions .btn { flex: 1 1 auto; }
 }
 
-.admin-status-picker {display:flex;align-items:flex-end;gap:10px;padding:10px 12px;background:#f3f5f8;border:1px solid var(--line);border-radius:8px;} .admin-status-picker .field {flex:1;min-width:0;} .admin-status-picker .btn {flex-shrink:0;min-height:46px;} @media(max-width:380px){.admin-status-picker{align-items:stretch;flex-direction:column;}}
+.admin-status-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  padding: 10px 12px;
+  background: #f3f5f8;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.admin-status-picker .field { flex: 2 1 15rem; }
+.admin-status-picker .btn { flex: 1 1 auto; min-height: 46px; }
+.stack { grid-template-columns: minmax(0, 1fr); }
+.dlg h2, .admin-ticket-meta { min-width: 0; overflow-wrap: anywhere; }
+.dlg .sbtn { flex-shrink: 0; }
+
+@media screen and (min-width: 691px) and (max-width: 900px) {
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  .side { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+}
+
+@media screen and (max-width: 540px) {
+  dialog, dialog:has(#admin-ticket-form) {
+    max-width: calc(100% - 12px);
+    max-height: calc(100dvh - 12px);
+  }
+  .dlg { padding: 14px; }
+  .admin-status-picker { align-items: stretch; flex-direction: column; }
+  .admin-status-picker .field, .admin-status-picker .btn { flex: auto; }
+  #admin-ticket-form .buttons, .admin-bottom-actions { display: grid; }
+  #request .grid2 > .field, #validate .grid2 > .field {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 3px;
+  }
+  .ticket-info { grid-template-columns: minmax(0, 1fr); }
+  .ticket-meta { border: 0; padding: 0; }
+}
