@@ -1,5 +1,5 @@
 // Minimal, dependency-free Open XML workbook. Inline strings never execute formulas.
-import { states, stamp } from "./common.js?v=mail-4";
+import { states, stamp } from "./common.js?v=statuts-6";
 
 const encoder = new TextEncoder();
 const xml = value => String(value ?? "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "")

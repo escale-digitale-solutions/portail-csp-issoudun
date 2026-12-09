@@ -12,8 +12,8 @@ export const levels = {
   2: "bloquant, intervention urgente",
 };
 export const states = {
-  pending: "En cours",
-  accepted: "Validée",
+  pending: "À traiter",
+  accepted: "Transmise",
   resolved: "Résolue",
 };
 export const esc = (v) =>

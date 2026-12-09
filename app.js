@@ -8,17 +8,17 @@ import {
   esc,
   mailOf,
   savedMailOf,
-} from "./common.js?v=mail-4";
+} from "./common.js?v=statuts-6";
 import { icon } from "./icons.js?v=referent-3";
-import { workbook } from "./export-xlsx.js?v=excel-5";
+import { workbook } from "./export-xlsx.js?v=statuts-6";
 const $ = (s) => document.querySelector(s),
   view = $("#view"),
   dlg = $("#dialog");
 const colors = { pending: "blue", accepted: "orange", resolved: "green" },
   symbols = { pending: "clock", accepted: "activity", resolved: "check" };
 const plurals = {
-  pending: "En cours",
-  accepted: "Validées",
+  pending: "À traiter",
+  accepted: "Transmises",
   resolved: "Résolues",
 };
 const dateTitle = (m) => monthLabel(m).replace(/^./, (c) => c.toUpperCase());
@@ -372,7 +372,7 @@ async function render() {
       const list = await api("month?m=" + monthKey());
       if (seq !== revision) return;
       const body = success
-        ? '<div class="success" role="status"><h3>Votre demande a bien été transmise !</h3><p>Le plus vieux sapeur de France va bientôt s’en occuper. Vous pouvez suivre votre demande dans le tableau. Elle apparaît « En cours » jusqu’à ce que le référent confirme son envoi au service concerné. Elle passe alors à « Validée ».</p></div><div class="buttons"><a class="btn light" href="#suivi">Voir les demandes</a>' +
+        ? '<div class="success" role="status"><h3>Votre demande a bien été enregistrée !</h3><p>Le plus vieux sapeur de France va bientôt s’en occuper. Vous pouvez suivre votre demande dans le tableau. Elle apparaît « À traiter » jusqu’à ce que le référent confirme son envoi au service concerné. Elle passe alors à « Transmise ».</p></div><div class="buttons"><a class="btn light" href="#suivi">Voir les demandes</a>' +
           btn("new", "Nouvelle demande", "plus") +
           "</div>"
         : '<form id="request">' +
@@ -477,7 +477,7 @@ function ticketDialog(t, editing = false) {
     '<div class="buttons">'+btn("copy-subject","Copier l’objet","list","light")+'</div>'+
     '<label class="field"><span>Message</span><textarea id="mail-body" name="mailBody" rows="10" maxlength="12000" required>'+esc(mail.text)+'</textarea></label>'+
     '<div class="buttons">'+btn("copy","Copier le message","list","red")+btn("reset-mail","Réinitialiser le texte","refresh","light")+'</div>'+
-    (t.status === "pending" ? '<div class="admin-status-actions"><button type="submit" class="btn red" data-status="accepted">'+icon("check")+'Valider (mail envoyé)</button></div>' : '')+
+    (t.status === "pending" ? '<div class="admin-status-actions"><button type="submit" class="btn red" data-status="accepted">'+icon("check")+'Confirmer l’envoi du mail</button></div>' : '')+
     '<div class="admin-bottom-actions">'+(t.status==="pending"?btn("edit","Modifier les informations","tool","light"):"")+btn("delete-ticket","Supprimer la demande","trash","danger")+'</div></form>';
   dialog(title,'<div id="ticket" data-id="'+esc(t.id)+'">'+details+data+'</div>');
 }
@@ -569,8 +569,8 @@ document.addEventListener("submit", async (e) => {
       const status = button.dataset.status || data.status;
       const updated = await api("admin/save", {id:f.dataset.id,mailSubject:data.mailSubject,mailBody:data.mailBody,status});
       await render();
-      ticketDialog(updated);
-      notice(status === "accepted" ? "Demande validée." : "Demande enregistrée.");
+      if (button.dataset.status !== "accepted") ticketDialog(updated);
+      notice(status === "accepted" ? "Demande transmise." : "Demande enregistrée.");
     } else if (f.id === "settings") {
       const r = await api("admin/settings", {
         ...data,
@@ -665,8 +665,9 @@ document.addEventListener("click", async (e) => {
     else if (a === "resolve" || a === "sent") {
       b.disabled=true;
       const t=await api("admin/"+a,{id:$("#ticket").dataset.id});
-      await render();ticketDialog(t);
-      notice(a==="sent"?"Envoi confirmé. La demande est validée.":"Demande marquée comme résolue.");
+      await render();
+      if (a === "resolve") ticketDialog(t);
+      notice(a==="sent"?"Demande transmise.":"Demande marquée comme résolue.");
     }
   } catch (err) {
     errorBox(dlg.open ? $("#dialog-body") : view, err.message);
