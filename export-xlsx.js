@@ -1,4 +1,6 @@
 // Minimal, dependency-free Open XML workbook. Inline strings never execute formulas.
+import { states, stamp } from "./common.js?v=mail-4";
+
 const encoder = new TextEncoder();
 const xml = value => String(value ?? "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "")
   .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -34,18 +36,59 @@ function zip(entries) {
   const end = header(22, [[0,0x06054b50],[8,directory.length/2,2],[10,directory.length/2,2],[12,directorySize],[16,offset]]);
   return new Blob([...chunks,...directory,end], {type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
 }
-export function workbook(rows) {
-  const sheet = rows.map((row,index) => '<row r="'+(index+1)+'">' + row.map((value,col) =>
-    '<c r="'+String.fromCharCode(65+col)+(index+1)+'" t="inlineStr"><is><t xml:space="preserve">'+xml(value)+'</t></is></c>'
-  ).join("")+'</row>').join("");
+const palette = [
+  { status: "pending", color: "FFDEEDFF" },
+  { status: "accepted", color: "FFFFEBC7" },
+  { status: "resolved", color: "FFDEF2DF" },
+];
+const headers = ["Date de demande", "Nom", "Prénom", "Matricule", "Centre", "Niveau d’urgence",
+  "Type de problème", "Précision", "Observation", "Statut", "Date de résolution"];
+const widths = [22, 23, 22, 15, 20, 20, 44, 36, 60, 16, 22];
+
+function sheetRow(values, number, style) {
+  const cells = values.map((value, col) => {
+    const address = String.fromCharCode(65 + col) + number;
+    return `<c r="${address}" s="${style}" t="inlineStr"><is><t xml:space="preserve">${xml(value)}</t></is></c>`;
+  });
+  return `<row r="${number}">${cells.join("")}</row>`;
+}
+function styleSheet(ns) {
+  const fill = color => `<fill><patternFill patternType="solid"><fgColor rgb="${color}"/><bgColor indexed="64"/></patternFill></fill>`;
+  const fills = ["FF233A52", ...palette.map(p => p.color)].map(fill).join("");
+  const cellStyle = (font, fillId) => `<xf numFmtId="0" fontId="${font}" fillId="${fillId}" borderId="0" xfId="0" applyFont="1" applyFill="1"/>`;
+  const formats = [cellStyle(0, 0), cellStyle(1, 2), ...palette.map((_, i) => cellStyle(0, i + 3))].join("");
+  const conditional = palette.map(p => `<dxf><fill><patternFill><bgColor rgb="${p.color}"/></patternFill></fill></dxf>`).join("");
+  return declaration + `<styleSheet xmlns="${ns}">
+    <fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Calibri"/></font></fonts>
+    <fills count="6"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${fills}</fills>
+    <borders count="1"><border/></borders>
+    <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+    <cellXfs count="5">${formats}</cellXfs>
+    <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
+    <dxfs count="3">${conditional}</dxfs>
+  </styleSheet>`;
+}
+export function workbook(tickets) {
+  const rows = tickets.map((t, i) => {
+    const values = [stamp(t.created), t.last, t.first, t.number, "CSP Issoudun", "Niveau " + t.level,
+      t.type, t.precision, t.observation, states[t.status], t.resolved ? stamp(t.resolved) : ""];
+    const index = palette.findIndex(p => p.status === t.status);
+    return sheetRow(values, i + 2, index < 0 ? 0 : index + 2);
+  });
+  const sheet = sheetRow(headers, 1, 1) + rows.join("");
+  const last = tickets.length + 1;
+  const cols = widths.map((width, i) => `<col min="${i+1}" max="${i+1}" width="${width}" customWidth="1"/>`).join("");
+  const rules = palette.map((p, i) => `<cfRule type="expression" dxfId="${i}" priority="${i+1}"><formula>$J2="${xml(states[p.status])}"</formula></cfRule>`).join("");
+  const conditional = tickets.length ? `<conditionalFormatting sqref="A2:K${last}">${rules}</conditionalFormatting>` : "";
   const ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
   const rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
   const pkg = "http://schemas.openxmlformats.org/package/2006/relationships";
   return zip({
-    "[Content_Types].xml": declaration+'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>',
+    "[Content_Types].xml": declaration+'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>',
     "_rels/.rels": declaration+'<Relationships xmlns="'+pkg+'"><Relationship Id="rId1" Type="'+rel+'/officeDocument" Target="xl/workbook.xml"/></Relationships>',
     "xl/workbook.xml": declaration+'<workbook xmlns="'+ns+'" xmlns:r="'+rel+'"><sheets><sheet name="Signalements" sheetId="1" r:id="rId1"/></sheets></workbook>',
-    "xl/_rels/workbook.xml.rels": declaration+'<Relationships xmlns="'+pkg+'"><Relationship Id="rId1" Type="'+rel+'/worksheet" Target="worksheets/sheet1.xml"/></Relationships>',
-    "xl/worksheets/sheet1.xml": declaration+'<worksheet xmlns="'+ns+'"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols><col min="1" max="1" width="36" customWidth="1"/><col min="2" max="7" width="23" customWidth="1"/><col min="8" max="10" width="42" customWidth="1"/><col min="11" max="12" width="23" customWidth="1"/></cols><sheetData>'+sheet+'</sheetData><autoFilter ref="A1:L'+Math.max(1,rows.length)+'"/></worksheet>'
+    "xl/_rels/workbook.xml.rels": declaration+'<Relationships xmlns="'+pkg+'"><Relationship Id="rId1" Type="'+rel+'/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="'+rel+'/styles" Target="styles.xml"/></Relationships>',
+    "xl/styles.xml": styleSheet(ns),
+    "xl/worksheets/sheet1.xml": declaration+'<worksheet xmlns="'+ns+'"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>'+cols+'</cols><sheetData>'+sheet+'</sheetData><autoFilter ref="A1:K'+last+'"/>'+conditional+'</worksheet>'
   });
 }

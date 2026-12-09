@@ -1367,6 +1367,11 @@ input[type=radio], input[type=checkbox] { accent-color: var(--nav); }
 .admin-search .field { flex: 1; }
 .admin-search .small { white-space: nowrap; }
 .admin-dashboard .ticket { margin: 9px 0; }
+.admin-dashboard .ticket:has(.badge.blue) { --row-fill: #deedff; }
+.admin-dashboard .ticket:has(.badge.orange) { --row-fill: #ffebc7; }
+.admin-dashboard .ticket:has(.badge.green) { --row-fill: #def2df; }
+.admin-dashboard .ticket { background-color: var(--row-fill); }
+.admin-dashboard .rowbtn:hover { background-color: rgb(0 0 0 / 4%); }
 .admin-dashboard .rowbtn { min-height: 64px; }
 .ticket-open { color: var(--nav); font-weight: 750; font-size: 12px; }
 .admin-ticket-meta { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; font-size: 12px; color: var(--muted); margin-bottom: 13px; }

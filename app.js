@@ -10,11 +10,11 @@ import {
   savedMailOf,
 } from "./common.js?v=mail-4";
 import { icon } from "./icons.js?v=referent-3";
-import { workbook } from "./export-xlsx.js?v=referent-3";
+import { workbook } from "./export-xlsx.js?v=excel-5";
 const $ = (s) => document.querySelector(s),
   view = $("#view"),
   dlg = $("#dialog");
-const colors = { pending: "orange", accepted: "blue", resolved: "green" },
+const colors = { pending: "blue", accepted: "orange", resolved: "green" },
   symbols = { pending: "clock", accepted: "activity", resolved: "check" };
 const plurals = {
   pending: "En cours",
@@ -317,9 +317,9 @@ function go() {
     ? location.hash.slice(1)
     : "nouvelle";
 }
-function adminItems() {
+function adminItems(source = tickets) {
   const q = search.trim().toLocaleLowerCase("fr");
-  return tickets.filter(t => (filter === "all" || t.status === filter) &&
+  return source.filter(t => (filter === "all" || t.status === filter) &&
     (!q || [t.last,t.first,t.number,t.type,t.observation,t.precision,stamp(t.created)].join(" ").toLocaleLowerCase("fr").includes(q)));
 }
 function renderAdminList() {
@@ -342,10 +342,9 @@ function adminOverview() {
     '</div></div><div class="admin-stats">' + stats.map(s=>'<button type="button" data-filter="'+s.id+'" class="admin-stat '+(s.id==="all"?"":colors[s.id])+'"><span>'+s.label+'</span><strong>'+s.n+'</strong></button>').join("") +
     '</div><div class="admin-search"><label class="field"><span class="sr-only">Rechercher une demande</span><input id="admin-search" type="search" placeholder="Rechercher un agent, une panne…" value="'+esc(search)+'"></label><span id="admin-count" class="small"></span></div><div id="admin-list"></div></section>';
 }
-function exportTickets() {
-  const rows = [["Identifiant","Date de demande","Nom","Prénom","Matricule","Centre","Niveau d’urgence","Type de problème","Précision","Observation","Statut","Date de résolution"],
-    ...tickets.map(t => [t.id,stamp(t.created),t.last,t.first,t.number,"CSP Issoudun","Niveau "+t.level,t.type,t.precision,t.observation,states[t.status],t.resolved?stamp(t.resolved):""])];
-  const url = URL.createObjectURL(workbook(rows));
+async function exportTickets() {
+  const selected = adminItems(await api("admin/list"));
+  const url = URL.createObjectURL(workbook(selected));
   const a = document.createElement("a");
   a.href = url;
   a.download = "Signalements_CSP_Issoudun_"+monthKey()+"_"+new Date().toISOString().slice(8,10)+".xlsx";
@@ -353,7 +352,7 @@ function exportTickets() {
   a.click();
   a.remove();
   setTimeout(()=>URL.revokeObjectURL(url),3000);
-  notice("Historique complet exporté.");
+  notice(selected.length + (selected.length === 1 ? " demande exportée." : " demandes exportées."));
 }
 
 async function render() {
@@ -648,7 +647,8 @@ document.addEventListener("click", async (e) => {
       catch { field.focus();field.select(); if(!document.execCommand("copy")) {notice("Texte sélectionné. Utilisez la commande Copier de votre appareil.");return;} }
       notice(a === "copy" ? "Message copié." : "Objet copié.");
     } else if (a === "export") {
-      exportTickets();
+      b.disabled = true;
+      await exportTickets();
     } else if (a === "delete-ticket") {
       if (!confirm("Supprimer définitivement cette demande ?")) return;
       b.disabled = true;
