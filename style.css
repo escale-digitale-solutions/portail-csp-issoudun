@@ -1440,3 +1440,122 @@ dialog:has(#admin-ticket-form) h2 { overflow-wrap: anywhere; font-size: 19px; }
   .ticket-info { grid-template-columns: minmax(0, 1fr); }
   .ticket-meta { border: 0; padding: 0; }
 }
+
+/* Bleu pour les actions, couleurs de statut réservées aux pastilles. */
+:root {
+  --bg: #f4f7fb;
+  --action: #1d4ed8;
+  --action-hover: #1e40af;
+  --action-soft: #eff5ff;
+}
+.top nav a.active { background: var(--action); }
+.top nav a:not(.active):hover,
+.admin-link.active,
+.admin-link:hover {
+  color: var(--action-hover);
+  background: #e7effe;
+}
+.portal-hero {
+  display: none;
+  margin-bottom: 16px;
+  padding: 19px 24px;
+  border: 1px solid #213e6a;
+  border-radius: 12px;
+  background: #102744 url(assets/bandeau-sdis36.jpg) right 48% / cover no-repeat;
+  background-image: linear-gradient(90deg, #102744 0%, #142f54f5 48%, #122a4b9e 100%), url(assets/bandeau-sdis36.jpg);
+  color: #fff;
+}
+main:has(#view > .layout) .portal-hero { display: block; }
+.portal-hero .portal-hero-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 3px;
+  color: #d3e2fe;
+  font-size: .75rem;
+  font-weight: 800;
+  letter-spacing: .12em;
+}
+.portal-hero-label::before {
+  content: "";
+  width: 18px;
+  height: 3px;
+  border-radius: 3px;
+  background: #79a8ff;
+}
+.portal-hero h2 {
+  font-size: clamp(1.35rem, 3vw, 2rem);
+  line-height: 1.18;
+  letter-spacing: -.025em;
+}
+.portal-hero p:last-child {
+  margin-top: 5px;
+  color: #e1ebff;
+  font-size: .875rem;
+}
+.panel-head .iconbox {
+  background: var(--action-soft);
+  color: var(--action);
+}
+.panel-head .iconbox .ic { width: 24px; height: 24px; }
+.btn.red,
+#login .btn,
+.admin-status-picker .btn {
+  color: #fff;
+  background: var(--action);
+  border-color: var(--action);
+}
+.btn.red:not(:disabled):hover,
+#login .btn:not(:disabled):hover,
+.admin-status-picker .btn:not(:disabled):hover {
+  background: var(--action-hover);
+  border-color: var(--action-hover);
+  filter: none;
+}
+:is(a, button, summary):focus-visible {
+  outline: 2px solid var(--action);
+  outline-offset: 3px;
+}
+.field :is(input, textarea, select):focus { outline-color: var(--action); }
+input[type=radio], input[type=checkbox] { accent-color: var(--action); }
+.level:has(:checked) {
+  border-color: var(--action);
+  background: var(--action-soft);
+}
+.category-btn {
+  min-height: 48px;
+  border-color: #bfcbdb;
+  color: var(--ink);
+}
+.category-btn .ic { color: var(--action); }
+.category-btn:hover { background: #f6f9ff; }
+.category-btn[aria-pressed=true] {
+  color: #153b8d;
+  background: var(--action-soft);
+  border-color: var(--action);
+  box-shadow: inset 0 0 0 1px var(--action);
+}
+.access {
+  background: var(--action-soft);
+  border-color: #d7e3fa;
+}
+.access .text-btn { color: var(--action-hover); }
+.ticket, .ticket:last-child, .admin-dashboard .ticket {
+  background: #fff;
+}
+.ticket summary:hover, .rowbtn:hover, .admin-dashboard .rowbtn:hover {
+  background: #f5f8fe;
+}
+.badge { border-radius: 999px; }
+.badge::before { display: block; }
+.badge.blue, .admin-stat.blue { background: #e3eeff; color: #17438e; }
+.badge.orange, .admin-stat.orange { background: #fff0d6; color: #804007; }
+.badge.green, .admin-stat.green { background: #e3f5e9; color: #1c613b; }
+@media (max-width: 690px) {
+  .portal-hero {
+    margin-bottom: 12px;
+    padding: 12px 14px;
+    background-image: linear-gradient(90deg, #102744 0%, #142f54f0 62%, #122a4bae 100%), url(assets/bandeau-sdis36.jpg);
+  }
+  .portal-hero p:last-child { font-size: .8125rem; }
+}
