@@ -9,7 +9,7 @@ import {
   mailOf,
   savedMailOf,
 } from "./common.js?v=statuts-6";
-import { icon } from "./icons.js?v=referent-3";
+import { icon, equipmentIcon } from "./icons.js?v=caserne-9";
 import { workbook } from "./export-xlsx.js?v=statuts-6";
 const $ = (s) => document.querySelector(s),
   view = $("#view"),
@@ -132,13 +132,20 @@ function categoryOf(type) {
   if (/^(Session|Internet|Application|Informatique|Logiciel)\b/i.test(type)) return "it";
   return "other";
 }
+const banner = title => `<header class="banner">
+  <div><span class="kicker"><i aria-hidden="true"></i>Assistance technique</span><h2>${esc(title)}</h2></div>
+  <img src="assets/fourgon.svg" width="400" height="180" alt="">
+</header>`;
+const equipment = t => `<span class="device" aria-hidden="true">${equipmentIcon(category(t).key)}</span>`;
+const searchBox = (id, label, placeholder, value) => `<label class="search">${icon("search")}<input type="search" aria-label="${label}" id="${id}" placeholder="${placeholder}" value="${esc(value)}"></label>`;
+const urgent = () => `<span class="urgent">${icon("alert")}Bloquant</span>`;
 function problemPicker(types, selected = "") {
   const group = categoryOf(selected);
   const groups = problemCategories.filter(c => types.some(t => categoryOf(t) === c.key));
   const multiple = group && types.filter(t => categoryOf(t) === group).length > 1;
-  return '<fieldset class="problem-picker"><legend>Quel matériel est concerné ?</legend><div class="category-grid">' +
+  return '<fieldset class="problem-picker"><legend><span class="step" aria-hidden="true">1</span>Quel matériel est concerné ?</legend><div class="category-grid">' +
     groups.map(c => '<button type="button" class="category-btn" data-category="' + c.key +
-      '" aria-pressed="' + (group === c.key) + '">' + icon(c.symbol) + '<span>' +
+      '" aria-pressed="' + (group === c.key) + '">' + equipmentIcon(c.key) + '<span>' +
       c.label + '</span></button>').join("") +
     '</div><label class="field category-select' + (multiple ? ' shown' : '') +
     '"><span>Précisez le type de problème</span><select name="type" required><option value="">Choisir une option</option>' +
@@ -173,10 +180,10 @@ function form(t) {
   const types=[...new Set([...boot.types,...(t?[t.type]:[])])];
   return `${problemPicker(types,t?.type)}
     <div class="prec" ${t?.type==="Autres"?"":"hidden"}>${field("precision","Précision","Quel matériel ou service ?",150,t?.precision,"text",t?.type==="Autres")}</div>
-    <fieldset><legend>Quel est l’impact sur votre travail ?</legend><div class="levels">
-    ${["Je peux continuer","Je suis bloqué"].map((label,i)=>`<label class="level"><input required type="radio" name="level" value="${i+1}" ${Number(t?.level)===i+1?"checked":""}><strong>${label}</strong><small>Niveau ${i+1}</small></label>`).join("")}</div></fieldset>
-    <label class="field"><span>Que se passe-t-il ?</span><textarea name="observation" maxlength="4000" required rows="3" placeholder="Ex. Le TPH n° 4 ne s’allume plus après le changement de batterie.">${esc(t?.observation)}</textarea></label>
-    ${known?`<div class="identity"><div class="line"><div>${icon("user")} <strong>${esc(name.first)} ${esc(name.last)}</strong><small>Matricule ${esc(mask(name.number))}</small></div>${btn("identity","Modifier",null,"text")}</div>${btn("change","Changer d’agent",null,"text")}</div>`:""}
+    <fieldset><legend><span class="step" aria-hidden="true">2</span>Quel impact sur votre travail ?</legend><div class="levels">
+    ${["Je peux continuer","Je suis bloqué"].map((label,i)=>`<label class="level"><input required type="radio" name="level" value="${i+1}" ${Number(t?.level)===i+1?"checked":""}><span class="impact">${icon(i?"alert":"clock")}Niveau ${i+1}</span><strong>${label}</strong></label>`).join("")}</div></fieldset>
+    <label class="field description"><span><span class="step" aria-hidden="true">3</span>Que se passe-t-il ?</span><textarea name="observation" maxlength="4000" required rows="3" placeholder="Ex. Le TPH n° 4 ne s’allume plus.">${esc(t?.observation)}</textarea></label>
+    ${known?`<div class="identity"><div class="avatar" aria-hidden="true">${esc((name.first.slice(0,1)+name.last.slice(0,1)).toUpperCase())}</div><div><strong>${esc(name.first)} ${esc(name.last)}</strong><small>Matricule ${esc(mask(name.number))}</small></div><div class="identity-actions">${btn("identity","Modifier",null,"text")}${btn("change","Changer d’agent",null,"text")}</div></div>`:""}
     <div class="person stack" ${known?"hidden":""}>
     ${section("user", t?"Identité de l’agent":"Votre identité")}
     <div class="names">${field("last","Nom","Nom",80,name.last)}${field("first","Prénom","Prénom",80,name.first)}${field("number","Matricule","Matricule",32,name.number)}</div>
@@ -189,14 +196,20 @@ async function qr() {
   }
 }
 function report() {
-  view.innerHTML=`<div class="layout"><section class="panel pad"><h2>Signaler une panne</h2>
+  view.innerHTML=`<div class="layout"><section class="panel report">${banner("Signaler une panne")}
   <form class="stack" id="request">${form()}<button class="btn primary">${icon("send")}Envoyer la demande</button></form></section>
-  <aside><section class="panel pad"><h3>Suivi du centre</h3><p>${dateTitle(monthKey())}</p><div id="summary"></div>
+  <aside><section class="panel pad stats"><h3>${icon("chart")}Suivi du centre</h3><p>${dateTitle(monthKey())}</p><div id="summary"></div>
   <a class="btn light" href="#suivi">Voir les demandes ${icon("arrow")}</a></section>
-  <section class="panel qr-tile"><canvas class="qr"></canvas><div><h3>Accès par QR code</h3>${btn("qr","Afficher et imprimer",null,"text")}</div></section></aside></div>${demoNote()}`;
+  <section class="panel qr-tile"><canvas class="qr"></canvas><div><h3>Accès par QR code</h3>${btn("qr","Afficher et imprimer","print","text")}</div></section></aside></div>${demoNote()}`;
   const summary=$("#summary");
   api("month?m="+monthKey()).then(rows=>{
-    summary.innerHTML=Object.keys(states).map(k=>`<div class="line"><span class="badge ${colors[k]}">${icon(symbols[k])}${plurals[k]}</span><strong>${rows.filter(t=>t.status===k).length}</strong></div>`).join("");
+    const totals = Object.fromEntries(Object.keys(states).map(k => [k, rows.filter(t => t.status === k).length]));
+    const fraction = n => rows.length ? 100*n/rows.length : 0;
+    summary.innerHTML=`
+      <div class="ring" data-empty="${!rows.length}" style="--waiting:${fraction(totals.pending)}%;--sent:${fraction(totals.pending+totals.accepted)}%" aria-label="${count(rows.length)}">
+        <div><strong>${rows.length}</strong><span>demande${rows.length===1?"":"s"}</span></div>
+      </div>
+      ${Object.keys(states).map(k=>`<div class="line"><span class="key ${colors[k]}">${plurals[k]}</span><strong>${totals[k]}</strong></div>`).join("")}`;
   }).catch(()=>summary.textContent="Bilan temporairement indisponible.");
   qr().catch(()=>$(".qr-tile")?.setAttribute("hidden",""));
 }
@@ -206,17 +219,17 @@ const explanation={
  resolved:"Le référent a marqué cette demande comme résolue."
 };
 function confirmation(){
-  view.innerHTML=`<section class="panel pad narrow stack success" role="status">${icon("check")}<h2>Demande enregistrée</h2>
-  <div class="summary"><div class="line"><h3>${icon(category(receipt).symbol)} ${esc(category(receipt).label)}</h3>${badge(receipt.status)}</div>
+  view.innerHTML=`<section class="panel pad narrow stack success" role="status"><div class="confirmed">${icon("check")}</div><h2>Demande enregistrée</h2>
+  <div class="summary"><div class="line"><h3>${equipment(receipt)} ${esc(category(receipt).label)}</h3>${badge(receipt.status)}</div>
   <p>${stamp(receipt.created)} · CSP Issoudun</p></div>
   <p>${explanation[receipt.status]}</p>${btn("track","Suivre cette demande","arrow","primary")}${btn("new","Nouvelle demande","plus")}</section>`;
   window.scrollTo(0,0);
 }
 function trackingPage(){
-  view.innerHTML=`<section class="panel pad tracking stack"><div class="line"><h2>Suivi du centre</h2>${iconBtn("refresh","Actualiser","refresh")}</div>
-  <div class="line pager">${iconBtn("prev","Mois précédent","left")}<strong>${dateTitle(month)}</strong>${iconBtn("next","Mois suivant","right")}</div>
-  <input type="search" aria-label="Rechercher un matériel" id="lookup" placeholder="Rechercher un matériel…" value="${esc(query)}">
-  <div id="tracking-list"></div></section>`;
+  view.innerHTML=`<section class="panel tracking">${banner("Suivi du centre")}<div class="pad stack">
+  <div class="tracking-tools"><div class="line pager">${iconBtn("prev","Mois précédent","left")}<strong>${dateTitle(month)}</strong>${iconBtn("next","Mois suivant","right")}</div>${iconBtn("refresh","Actualiser","refresh")}</div>
+  ${searchBox("lookup","Rechercher un matériel","Rechercher un matériel…",query)}
+  <div id="tracking-list"></div></div></section>`;
   $('[data-act="next"]').disabled=month>=monthKey();
   showTracking(true);
 }
@@ -225,7 +238,7 @@ function showTracking(jump=false){
   const index=rows.findIndex(t=>t.id===focusId);
   if(jump && index>=batch)batch=Math.ceil((index+1)/25)*25;
   $("#tracking-list").innerHTML=rows.length?`<p>${count(rows.length)}</p>`+rows.slice(0,batch).map(t=>`
-    <details class="track" ${t.id===focusId?'open id="mine"':""}><summary><span>${icon(category(t).symbol)} <strong>${esc(category(t).label)}</strong><small>${when(t.created)}</small></span>${badge(t.status)}${icon("right")}</summary>
+    <details class="track" ${t.id===focusId?'open id="mine"':""}><summary>${equipment(t)}<span><strong>${esc(category(t).label)}</strong><small>${when(t.created)}</small></span>${badge(t.status)}${icon("right")}</summary>
     <p>${explanation[t.status]}</p></details>`).join("")+(rows.length>batch?btn("batch","Afficher la suite","plus"):""):
     query?empty("Aucun résultat","Essayez un autre matériel.")+btn("clear-query","Effacer la recherche"):empty("Aucune demande ce mois-ci","Les signalements du centre apparaîtront ici.");
   if(jump && focusId){
@@ -234,11 +247,11 @@ function showTracking(jump=false){
   }
 }
 function login(){
-  view.innerHTML=`<section class="panel pad narrow stack"><h2>${icon("lock")} Espace référent</h2>
-    <form class="stack" id="login">${field("login","Identifiant","Votre identifiant",80)}
+  view.innerHTML=`<section class="panel narrow">${banner("Espace référent")}
+    <form class="stack pad" id="login">${field("login","Identifiant","Votre identifiant",80)}
     ${field("password","Mot de passe","Votre mot de passe",512,"","password")}
     <label class="check"><input type="checkbox" id="visible">Afficher le mot de passe</label>
-    <button class="btn primary">Se connecter</button></form></section>`;
+    <button class="btn primary">${icon("lock")}Se connecter</button></form></section>`;
   $("#login [name=login]").autocomplete="username";
   $("#login [name=password]").autocomplete="current-password";
 }
@@ -251,10 +264,10 @@ function adminItems(){
 }
 function adminOverview(){
   view.innerHTML=`<div class="workspace"><section class="panel inbox">
-    <div class="controls stack"><div class="line"><h2>Demandes</h2><div class="buttons">
+    <div class="controls stack"><div class="line inbox-head"><div><span class="kicker"><i aria-hidden="true"></i>Espace référent</span><h2>Demandes</h2></div><div class="buttons">
     ${iconBtn("refresh","Actualiser","refresh")}${iconBtn("tools","Outils du référent","more")}</div></div>
-    <div class="tabs">${Object.keys(states).map(s=>`<button data-filter="${s}">${plurals[s]} <strong>${tickets.filter(t=>t.status===s).length}</strong></button>`).join("")}</div>
-    <input id="admin-search" type="search" aria-label="Rechercher une demande" placeholder="Agent, matériel, description…" value="${esc(search)}">
+    <div class="tabs">${Object.keys(states).map(s=>`<button data-filter="${s}" class="${colors[s]}"><span>${icon(symbols[s])}<strong>${tickets.filter(t=>t.status===s).length}</strong></span>${plurals[s]}</button>`).join("")}</div>
+    ${searchBox("admin-search","Rechercher une demande","Agent, matériel, description…",search)}
     <div class="line"><strong id="admin-count"></strong>${btn("filters","Filtres",null,"text")}</div></div>
     <div id="admin-list"></div></section>
     <section class="panel pane" aria-label="Détail de la demande"></section></div>${demoNote()}`;
@@ -264,15 +277,16 @@ function adminOverview(){
 function renderAdminList(){
  const rows=adminItems();
  $("#admin-count").textContent=count(rows.length)+(filter==="all"?" au total":filter==="pending"?" à traiter":"");
- $('[data-act="filters"]').textContent=(priority!=="all"||filter==="all")?"Filtres •":"Filtres";
+ $('[data-act="filters"]').innerHTML=icon("sliders")+((priority!=="all"||filter==="all")?"Filtres •":"Filtres");
  document.querySelectorAll("[data-filter]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.filter===filter));
  const exportBtn=$("#export");
  exportBtn.innerHTML=icon("download")+"Exporter "+count(rows.length); exportBtn.disabled=!rows.length;
- if(selected&&!rows.includes(selected))showTicket(null);
+ if(selected&&!rows.some(t=>t.id===selected.id))showTicket(null);
  $("#admin-list").innerHTML=rows.length?rows.slice(0,limit).map(t=>`
  <button class="rowbtn" data-id="${esc(t.id)}" data-act="ticket" aria-pressed="${selected?.id===t.id}">
- <span class="line"><strong>${icon(category(t).symbol)} ${esc(titleOf(t))}</strong>
- ${filter==="all"?badge(t.status):t.level==2 && t.status!=="resolved"?'<span class="urgent">Bloquant</span>':""}</span>
+ ${equipment(t)}
+ <span class="line"><strong>${esc(titleOf(t))}</strong>
+ ${filter==="all"?badge(t.status):t.level==2 && t.status!=="resolved"?urgent():""}</span>
  <span class="excerpt">${esc(t.observation)}</span>
  <small>${esc(t.first)} ${esc(t.last)} · ${when(t.created)}</small>${icon("right")}</button>`).join("")+(rows.length>limit?btn("more","Afficher la suite","plus"):""):
  search||priority!=="all"?empty("Aucun résultat","Modifiez votre recherche ou les filtres.")+btn("clear","Effacer les filtres"):
@@ -302,20 +316,20 @@ function showTicket(t){
  document.querySelectorAll(".rowbtn").forEach(b=>b.setAttribute("aria-pressed",b.dataset.id===t?.id));
  if(!t){
    if(history.state?.detail)history.back();
-   pane.innerHTML=empty("Sélectionnez une demande","Ouvrez une demande pour consulter le détail et préparer le mail d’intervention.");
+   pane.innerHTML=`<div class="waiting"><div class="station"><img src="assets/fourgon.svg" width="400" height="180" alt=""></div><h3>Sélectionnez une demande</h3><p>Le détail et le mail d’intervention s’afficheront ici.</p></div>`;
    return;
  }
  const mail=savedMailOf(t);
  const action=t.status==="pending"?"Confirmer l’envoi du mail":t.status==="accepted"?"Marquer comme résolue":"";
  pane.innerHTML=`<div class="paper">
    <div class="line"><button class="btn text" data-act="back">${icon("left")}Demandes</button>${iconBtn("options","Actions sur la demande","more")}</div>
-   <div class="line"><h2>${esc(titleOf(t))}</h2>${badge(t.status)}</div>
-   <div class="line"><p>${esc(t.first)} ${esc(t.last)} · Matricule ${esc(mask(t.number))} · ${when(t.created)}</p><span class="${t.level==2?"urgent":"minor"}">${t.level==2?"Bloquant":"Niveau 1"}</span></div>
+   <div class="case-title">${equipment(t)}<h2>${esc(titleOf(t))}</h2>${badge(t.status)}</div>
+   <div class="line agent-meta"><p><strong>${esc(t.first)} ${esc(t.last)}</strong> · Matricule ${esc(mask(t.number))}<br>${when(t.created)}</p>${t.level==2?urgent():'<span class="minor">Niveau 1</span>'}</div>
    ${t.resolved?`<p>Résolue le ${stamp(t.resolved)}</p>`:""}
    <div class="observation">${esc(t.observation)}</div>
-   <div class="line"><h3>Mail d’intervention</h3>${btn("mail","Modifier",null,"text")}</div>
-   <div class="line"><strong>Objet</strong>${btn("copy-subject","Copier","list","copy")}</div><div id="mail-subject">${esc(mail.subject)}</div>
-   <div class="line"><strong>Message</strong>${btn("copy","Copier","list","copy")}</div><div id="mail-body">${esc(mail.text)}</div>
+   <div class="line"><h3>${icon("mail")}Mail d’intervention</h3>${btn("mail","Modifier",null,"text")}</div>
+   <div class="line"><strong>Objet</strong>${btn("copy-subject","Copier","copy","copy")}</div><div id="mail-subject">${esc(mail.subject)}</div>
+   <div class="line"><strong>Message</strong>${btn("copy","Copier","copy","copy")}</div><div id="mail-body">${esc(mail.text)}</div>
    ${btn("expand","Afficher le message complet",null,"text")}
    </div>${action?`<div class="action">${t.status==="pending"?"<small>À confirmer après l’envoi dans votre messagerie.</small>":""}${btn("advance",action,"check","primary")}</div>`:""}`;
  pane.scrollTop=0;$(".paper").scrollTop=0;
@@ -376,8 +390,8 @@ async function render(){
  }catch(err){
    if(seq!==revision)return;
    const code=/QR code/.test(err.message);
-   view.innerHTML=`<section class="panel pad narrow stack" role="alert"><h2>${code?"Accès au portail":"Chargement impossible"}</h2>
-   <p>${code?missing:esc(err.message)}</p>${btn("refresh","Réessayer","refresh","primary")}</section>`;
+   view.innerHTML=`<section class="panel narrow" role="alert">${banner(code?"Accès au portail":"Chargement impossible")}
+   <div class="pad stack"><p>${code?missing:esc(err.message)}</p>${btn("refresh","Réessayer","refresh","primary")}</div></section>`;
  }
 }
 function refreshList(){
@@ -494,7 +508,7 @@ async function copyText(b,subject){
    if(!copied){el.classList.add("expanded");window.getSelection().selectAllChildren(el);notice("Texte sélectionné. Utilisez la commande Copier de votre appareil.");return;}
  }
  b.innerHTML=icon("check")+"Copié";b.classList.add("done");
- setTimeout(()=>{b.innerHTML=icon("list")+"Copier";b.classList.remove("done");},3500);
+ setTimeout(()=>{b.innerHTML=icon("copy")+"Copier";b.classList.remove("done");},3500);
 }
 function backToList(){
  const active=$('.rowbtn[aria-pressed=true]');
