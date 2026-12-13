@@ -1,10 +1,10 @@
-import { api, shareURL } from "./api.js";
+import { api, shareURL } from "./api.js?v=portail-8";
 import {
   monthKey,
   monthLabel,
   stamp,
   states,
-  levels,
+  normalized,
   esc,
   mailOf,
   savedMailOf,
@@ -23,17 +23,15 @@ const plurals = {
 };
 const dateTitle = (m) => monthLabel(m).replace(/^./, (c) => c.toUpperCase());
 const formURL = shareURL();
-let boot,
-  month = monthKey(),
-  filter = "all",
-  search = "",
-  tickets = [],
-  limit = 50,
-  requestKey = crypto.randomUUID(),
-  revision = 0,
-  success = false,
-  toastTimer,
-  activeTrigger;
+let boot, month=monthKey(), filter="pending", search="", tickets=[], limit=50,
+  requestKey=crypto.randomUUID(), revision=0, toastTimer, activeTrigger,
+  receipt, uncertain=false, focusId="", tracking=[], query="", batch=25, selected=null, priority="all";
+const wide=matchMedia("(min-width: 1000px)");
+const fold=v=>String(v).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim();
+const count=n=>n+" demande"+(n===1?"":"s");
+const mask=v=>"••"+(String(v).length>2?String(v).slice(-2):"");
+const when=v=>new Intl.DateTimeFormat("fr-FR",{timeZone:"Europe/Paris",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}).format(new Date(v));
+const missing="Scannez le QR code de la caserne ou ouvrez le lien complet communiqué par le référent.";
 const storage = "csp.identity.v1";
 function remember() {
   try {
@@ -70,7 +68,7 @@ dlg.addEventListener(
 function dialog(title, content) {
   if (!dlg.open) activeTrigger = document.activeElement;
   $("#dialog-body").innerHTML =
-    '<div class="dlg"><header><h2>' +
+    '<div class="dlg"><header><h2 id="modal-title">' +
     esc(title) +
     '</h2><button class="sbtn" data-act="close" aria-label="Fermer">' +
     icon("x") +
@@ -78,17 +76,7 @@ function dialog(title, content) {
     content +
     "</div>";
   if (!dlg.open) dlg.showModal();
-}
-function head(sym, title, subtitle) {
-  return (
-    '<div class="panel-head"><span class="iconbox">' +
-    icon(sym) +
-    "</span><div><h2>" +
-    esc(title) +
-    "</h2><p>" +
-    esc(subtitle) +
-    "</p></div></div>"
-  );
+  dlg.scrollTop=0;
 }
 function field(
   name,
@@ -148,12 +136,12 @@ function problemPicker(types, selected = "") {
   const group = categoryOf(selected);
   const groups = problemCategories.filter(c => types.some(t => categoryOf(t) === c.key));
   const multiple = group && types.filter(t => categoryOf(t) === group).length > 1;
-  return '<fieldset class="problem-picker"><legend>Type de problème <em>*</em></legend><div class="category-grid">' +
+  return '<fieldset class="problem-picker"><legend>Quel matériel est concerné ?</legend><div class="category-grid">' +
     groups.map(c => '<button type="button" class="category-btn" data-category="' + c.key +
       '" aria-pressed="' + (group === c.key) + '">' + icon(c.symbol) + '<span>' +
       c.label + '</span></button>').join("") +
     '</div><label class="field category-select' + (multiple ? ' shown' : '') +
-    '"><span>Précisez le type de problème</span><select name="type" required><option value="">Sélectionner un type de problème</option>' +
+    '"><span>Précisez le type de problème</span><select name="type" required><option value="">Choisir une option</option>' +
     types.map(v => '<option value="' + esc(v) + '"' + (selected === v ? ' selected' : '') +
       '>' + esc(v) + '</option>').join("") + '</select></label></fieldset>';
 }
@@ -168,520 +156,445 @@ function showCategory(picker, group, chooseSingle = true) {
   }
   if (chooseSingle && options.length === 1) select.value = options[0].value;
   else if (!options.some(o => o.value === select.value)) select.value = "";
-  const visible = !group || options.length > 1;
+  const visible = options.length > 1 || !group;
   select.closest(".category-select").classList.toggle("shown", visible);
   select.dispatchEvent(new Event("change", { bubbles: true }));
   if (visible && chooseSingle) select.focus();
 }
-function form(t = {}, admin = false) {
-  const name = t.last !== undefined ? t : remember();
-  const types = [...new Set([...boot.types, ...(t.type ? [t.type] : [])])];
-  return (
-    section("user", "Identité de l’agent") +
-    '<div class="grid2">' +
-    field("last", "Nom", "Votre nom", 80, name.last) +
-    field("first", "Prénom", "Votre prénom", 80, name.first) +
-    field("number", "Matricule", "Votre matricule", 32, name.number) +
-    '<label class="field"><span>Centre</span><span class="locked"><input value="CSP Issoudun" readonly>' +
-    icon("lock") +
-    "</span></label></div>" +
-    (!admin
-      ? '<label class="check"><input type="checkbox" name="remember" ' +
-        (name.last ? "checked" : "") +
-        ">Mémoriser mes informations sur cet appareil</label>"
-      : "") +
-    '<hr class="division">' +
-    section("tool", "Détails du problème") +
-    '<div class="stack">' +
-    problemPicker(types, t.type) +
-    '<div class="prec" ' +
-    (t.type === "Autres" ? "" : "hidden") +
-    ">" +
-    field(
-      "precision",
-      "Précision",
-      "Précisez le type de problème",
-      150,
-      t.precision,
-      "text",
-      t.type === "Autres",
-    ).replace("Précision</span>", "Précision <em>*</em></span>") +
-    '</div><fieldset><legend>Niveau d’urgence <em>*</em></legend><div class="levels">' +
-    Object.entries(levels)
-      .map(
-        ([v, d]) =>
-          '<label class="level"><input required type="radio" name="level" value="' +
-          v +
-          '" ' +
-          (String(t.level) === v ? "checked" : "") +
-          "><span><b>Niveau " +
-          v +
-          "</b><small>" +
-          esc(d) +
-          "</small></span></label>",
-      )
-      .join("") +
-    '</div></fieldset><label class="field"><span>Observation <em>*</em></span><textarea required maxlength="4000" name="observation" placeholder="Décrivez le problème rencontré…">' +
-    esc(t.observation) +
-    "</textarea></label></div>"
-  );
+const category=t=>problemCategories.find(c=>c.key===categoryOf(t.type)) || problemCategories.at(-1);
+const titleOf=t=>categoryOf(t.type)==="it" ? t.type.replace(/^Application ou logiciel qui ne fonctionne pas$/,"Application") :
+  categoryOf(t.type)==="other"?t.precision||t.type:category(t).label;
+const badge=s=>`<span class="badge ${colors[s]}">${icon(symbols[s])}${states[s]}</span>`;
+const iconBtn=(action,label,symbol)=>`<button type="button" class="sbtn" data-act="${action}" title="${label}" aria-label="${label}">${icon(symbol)}</button>`;
+const empty=(title,text)=>`<div class="empty">${icon("list")}<h3>${title}</h3><p>${text}</p></div>`;
+const demoNote=()=>boot.demo?'<p class="demo-note">Démonstration · Données fictives</p>':"";
+function form(t) {
+  const name=t || remember(), known=!t && name.first && name.last && name.number;
+  const types=[...new Set([...boot.types,...(t?[t.type]:[])])];
+  return `${problemPicker(types,t?.type)}
+    <div class="prec" ${t?.type==="Autres"?"":"hidden"}>${field("precision","Précision","Quel matériel ou service ?",150,t?.precision,"text",t?.type==="Autres")}</div>
+    <fieldset><legend>Quel est l’impact sur votre travail ?</legend><div class="levels">
+    ${["Je peux continuer","Je suis bloqué"].map((label,i)=>`<label class="level"><input required type="radio" name="level" value="${i+1}" ${Number(t?.level)===i+1?"checked":""}><strong>${label}</strong><small>Niveau ${i+1}</small></label>`).join("")}</div></fieldset>
+    <label class="field"><span>Que se passe-t-il ?</span><textarea name="observation" maxlength="4000" required rows="3" placeholder="Ex. Le TPH n° 4 ne s’allume plus après le changement de batterie.">${esc(t?.observation)}</textarea></label>
+    ${known?`<div class="identity"><div class="line"><div>${icon("user")} <strong>${esc(name.first)} ${esc(name.last)}</strong><small>Matricule ${esc(mask(name.number))}</small></div>${btn("identity","Modifier",null,"text")}</div>${btn("change","Changer d’agent",null,"text")}</div>`:""}
+    <div class="person stack" ${known?"hidden":""}>
+    ${section("user", t?"Identité de l’agent":"Votre identité")}
+    <div class="names">${field("last","Nom","Nom",80,name.last)}${field("first","Prénom","Prénom",80,name.first)}${field("number","Matricule","Matricule",32,name.number)}</div>
+    ${t?"":`<label class="check"><input type="checkbox" name="remember" ${known?"checked":""}>Mémoriser sur mon appareil personnel</label>`}</div>`;
 }
-function side(list) {
-  return (
-    '<aside class="side"><section class="panel"><div class="side-body"><div class="side-head">' +
-    icon("chart") +
-    '<h2>Suivi du mois</h2></div><p class="month">' +
-    dateTitle(monthKey()) +
-    '</p><div class="statlist">' +
-    Object.keys(states)
-      .map(
-        (k) =>
-          '<div class="stat"><span class="stat-icon ' +
-          colors[k] +
-          '">' +
-          icon(symbols[k]) +
-          "</span>" +
-          plurals[k] +
-          "<strong>" +
-          list.filter((t) => t.status === k).length +
-          "</strong></div>",
-      )
-      .join("") +
-    '</div></div><a class="side-cta" href="#suivi">Voir les demandes ' +
-    icon("arrow") +
-    '</a></section><section class="access"><div class="qr-tile"><canvas class="qr"></canvas></div><div><h3>Accès par QR code</h3><p>Le formulaire sur votre téléphone.</p><button class="text-btn" data-act="qr">Afficher le QR code</button></div></section>' +
-    demoNote() +
-    "</aside>"
-  );
-}
-const demoNote = () =>
-  boot.demo
-    ? '<p class="demo-note">' +
-      icon("info") +
-      "Démonstration privée · données fictives sur cet appareil.</p>"
-    : "";
 async function qr() {
-  for (const canvas of document.querySelectorAll("canvas.qr"))
-    await QR.toCanvas(canvas, formURL, {
-      width: 300,
-      margin: 4,
-      errorCorrectionLevel: "M",
-      color: { dark: "#102943", light: "#ffffff" },
-    });
+  if (!window.QR) return;
+  for(const canvas of document.querySelectorAll("canvas.qr")) {
+    await QR.toCanvas(canvas,formURL,{width:360,margin:4,errorCorrectionLevel:"M",color:{dark:"#102943",light:"#ffffff"}});
+  }
 }
-function badge(s) {
-  return '<span class="badge ' + colors[s] + '">' + states[s] + "</span>";
+function report() {
+  view.innerHTML=`<div class="layout"><section class="panel pad"><h2>Signaler une panne</h2>
+  <form class="stack" id="request">${form()}<button class="btn primary">${icon("send")}Envoyer la demande</button></form></section>
+  <aside><section class="panel pad"><h3>Suivi du centre</h3><p>${dateTitle(monthKey())}</p><div id="summary"></div>
+  <a class="btn light" href="#suivi">Voir les demandes ${icon("arrow")}</a></section>
+  <section class="panel qr-tile"><canvas class="qr"></canvas><div><h3>Accès par QR code</h3>${btn("qr","Afficher et imprimer",null,"text")}</div></section></aside></div>${demoNote()}`;
+  const summary=$("#summary");
+  api("month?m="+monthKey()).then(rows=>{
+    summary.innerHTML=Object.keys(states).map(k=>`<div class="line"><span class="badge ${colors[k]}">${icon(symbols[k])}${plurals[k]}</span><strong>${rows.filter(t=>t.status===k).length}</strong></div>`).join("");
+  }).catch(()=>summary.textContent="Bilan temporairement indisponible.");
+  qr().catch(()=>$(".qr-tile")?.setAttribute("hidden",""));
 }
-function row(t, admin) {
-  const category = problemCategories.find(c => c.key === categoryOf(t.type));
-  const body =
-    '<span class="ticket-info"><span class="ticket-kind">' +
-    icon(category?.symbol || "tool") + "<strong>" +
-    esc(t.type) +
-    (t.type === "Autres" ? " · " + esc(t.precision) : "") +
-    "</strong></span><span class=\"ticket-meta\"><small><b>" +
-    esc(t.last) +
-    " " +
-    esc(t.first) +
-    "</b></small><small>" +
-    icon("calendar") + " " + stamp(t.created) +
-    " · Niveau " +
-    esc(t.level) +
-    "</small>" +
-    (t.resolved ? "<small>Résolue le " + stamp(t.resolved) + "</small>" : "") +
-    "</span></span>" +
-    badge(t.status) +
-    (admin ? '<span class="ticket-open">Ouvrir</span>' : "") + icon("right");
-  return admin
-    ? '<div class="ticket"><button class="rowbtn" data-act="ticket" data-id="' +
-        esc(t.id) +
-        '">' +
-        body +
-        "</button></div>"
-    : '<details class="ticket"><summary>' +
-        body +
-        '</summary><p class="detail"><strong>Observation</strong>\n' +
-        esc(t.observation) +
-        "</p></details>";
+const explanation={
+ pending:"Le référent a reçu la demande. Elle passera à « Transmise » après confirmation de l’envoi du mail.",
+ accepted:"Le référent a envoyé le mail au service concerné. La résolution reste à confirmer.",
+ resolved:"Le référent a marqué cette demande comme résolue."
+};
+function confirmation(){
+  view.innerHTML=`<section class="panel pad narrow stack success" role="status">${icon("check")}<h2>Demande enregistrée</h2>
+  <div class="summary"><div class="line"><h3>${icon(category(receipt).symbol)} ${esc(category(receipt).label)}</h3>${badge(receipt.status)}</div>
+  <p>${stamp(receipt.created)} · CSP Issoudun</p></div>
+  <p>${explanation[receipt.status]}</p>${btn("track","Suivre cette demande","arrow","primary")}${btn("new","Nouvelle demande","plus")}</section>`;
+  window.scrollTo(0,0);
 }
-const empty = (title, text) =>
-  '<div class="empty">' +
-  icon("list") +
-  "<h3>" +
-  title +
-  "</h3><p>" +
-  text +
-  "</p></div>";
-function go() {
-  return ["suivi", "referent"].includes(location.hash.slice(1))
-    ? location.hash.slice(1)
-    : "nouvelle";
+function trackingPage(){
+  view.innerHTML=`<section class="panel pad tracking stack"><div class="line"><h2>Suivi du centre</h2>${iconBtn("refresh","Actualiser","refresh")}</div>
+  <div class="line pager">${iconBtn("prev","Mois précédent","left")}<strong>${dateTitle(month)}</strong>${iconBtn("next","Mois suivant","right")}</div>
+  <input type="search" aria-label="Rechercher un matériel" id="lookup" placeholder="Rechercher un matériel…" value="${esc(query)}">
+  <div id="tracking-list"></div></section>`;
+  $('[data-act="next"]').disabled=month>=monthKey();
+  showTracking(true);
 }
-function adminItems(source = tickets) {
-  const q = search.trim().toLocaleLowerCase("fr");
-  return source.filter(t => (filter === "all" || t.status === filter) &&
-    (!q || [t.last,t.first,t.number,t.type,t.observation,t.precision,stamp(t.created)].join(" ").toLocaleLowerCase("fr").includes(q)));
+function showTracking(jump=false){
+  const rows=tracking.filter(t=>fold(category(t).label).includes(fold(query)));
+  const index=rows.findIndex(t=>t.id===focusId);
+  if(jump && index>=batch)batch=Math.ceil((index+1)/25)*25;
+  $("#tracking-list").innerHTML=rows.length?`<p>${count(rows.length)}</p>`+rows.slice(0,batch).map(t=>`
+    <details class="track" ${t.id===focusId?'open id="mine"':""}><summary><span>${icon(category(t).symbol)} <strong>${esc(category(t).label)}</strong><small>${when(t.created)}</small></span>${badge(t.status)}${icon("right")}</summary>
+    <p>${explanation[t.status]}</p></details>`).join("")+(rows.length>batch?btn("batch","Afficher la suite","plus"):""):
+    query?empty("Aucun résultat","Essayez un autre matériel.")+btn("clear-query","Effacer la recherche"):empty("Aucune demande ce mois-ci","Les signalements du centre apparaîtront ici.");
+  if(jump && focusId){
+    if(index>=0)$("#mine").scrollIntoView({block:"center"});
+    else notice("Cette demande n’est plus disponible.");
+  }
 }
-function renderAdminList() {
-  const list = $("#admin-list");
-  if (!list) return;
-  const items = adminItems();
-  $("#admin-count").textContent = items.length + " demande" + (items.length === 1 ? "" : "s");
-  list.innerHTML = items.length ? items.slice(0, limit).map(t => row(t, true)).join("") : empty("Aucune demande", "Aucune demande ne correspond à votre sélection.");
-  if (items.length > limit) list.innerHTML += '<div class="list-end">'+btn("more","Afficher la suite","plus")+'</div>';
-  document.querySelectorAll("[data-filter]").forEach(b => {
-    b.classList.toggle("on", b.dataset.filter === filter);
-    b.setAttribute("aria-pressed", String(b.dataset.filter === filter));
-  });
+function login(){
+  view.innerHTML=`<section class="panel pad narrow stack"><h2>${icon("lock")} Espace référent</h2>
+    <form class="stack" id="login">${field("login","Identifiant","Votre identifiant",80)}
+    ${field("password","Mot de passe","Votre mot de passe",512,"","password")}
+    <label class="check"><input type="checkbox" id="visible">Afficher le mot de passe</label>
+    <button class="btn primary">Se connecter</button></form></section>`;
+  $("#login [name=login]").autocomplete="username";
+  $("#login [name=password]").autocomplete="current-password";
 }
-function adminOverview() {
-  const stats = [{id:"all",label:"Toutes",n:tickets.length},...Object.keys(states).map(id=>({id,label:plurals[id],n:tickets.filter(t=>t.status===id).length}))];
-  return '<section class="panel tab-panel admin-dashboard"><div class="admin-heading">' +
-    '<div><h2>Espace référent</h2><p class="small">Gérez et suivez les demandes du CSP Issoudun.</p></div><div class="buttons">' +
-    btn("export","Exporter Excel","download","red") + btn("settings","Paramètres","gear","light") + btn("logout","Déconnexion","out") +
-    '</div></div><div class="admin-stats">' + stats.map(s=>'<button type="button" data-filter="'+s.id+'" class="admin-stat '+(s.id==="all"?"":colors[s.id])+'"><span>'+s.label+'</span><strong>'+s.n+'</strong></button>').join("") +
-    '</div><div class="admin-search"><label class="field"><span class="sr-only">Rechercher une demande</span><input id="admin-search" type="search" placeholder="Rechercher un agent, une panne…" value="'+esc(search)+'"></label><span id="admin-count" class="small"></span></div><div id="admin-list"></div></section>';
+function adminItems(){
+ const q=fold(search);
+ const rows=tickets.filter(t=>(filter==="all"||t.status===filter) && (priority==="all"||String(t.level)===priority) &&
+   (!q||fold([t.first,t.last,t.first,t.type,category(t).label,t.observation,t.precision,t.number,stamp(t.created)].join(" ")).includes(q)));
+ if(filter==="pending")rows.sort((a,b)=>Number(b.level)-Number(a.level)||a.created.localeCompare(b.created));
+ return rows;
 }
-async function exportTickets() {
-  const selected = adminItems(await api("admin/list"));
-  const url = URL.createObjectURL(workbook(selected));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = "Signalements_CSP_Issoudun_"+monthKey()+"_"+new Date().toISOString().slice(8,10)+".xlsx";
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(()=>URL.revokeObjectURL(url),3000);
-  notice(selected.length + (selected.length === 1 ? " demande exportée." : " demandes exportées."));
+function adminOverview(){
+  view.innerHTML=`<div class="workspace"><section class="panel inbox">
+    <div class="controls stack"><div class="line"><h2>Demandes</h2><div class="buttons">
+    ${iconBtn("refresh","Actualiser","refresh")}${iconBtn("tools","Outils du référent","more")}</div></div>
+    <div class="tabs">${Object.keys(states).map(s=>`<button data-filter="${s}">${plurals[s]} <strong>${tickets.filter(t=>t.status===s).length}</strong></button>`).join("")}</div>
+    <input id="admin-search" type="search" aria-label="Rechercher une demande" placeholder="Agent, matériel, description…" value="${esc(search)}">
+    <div class="line"><strong id="admin-count"></strong>${btn("filters","Filtres",null,"text")}</div></div>
+    <div id="admin-list"></div></section>
+    <section class="panel pane" aria-label="Détail de la demande"></section></div>${demoNote()}`;
+  renderAdminList();
+  showTicket(null);
 }
-
-async function render() {
-  const seq = ++revision,
-    page = go();
-  close();
-  document.querySelectorAll("[data-tab]").forEach((a) => {
-    const on = a.dataset.tab === page;
-    a.classList.toggle("active", on);
-    if (on) a.setAttribute("aria-current", "page");
-    else a.removeAttribute("aria-current");
-  });
-  try {
-    boot = await api("bootstrap");
-    if (seq !== revision) return;
-    if (page === "nouvelle") {
-      const list = await api("month?m=" + monthKey());
-      if (seq !== revision) return;
-      const body = success
-        ? '<div class="success" role="status"><h3>Votre demande a bien été enregistrée !</h3><p>Le plus vieux sapeur de France va bientôt s’en occuper. Vous pouvez suivre votre demande dans le tableau. Elle apparaît « À traiter » jusqu’à ce que le référent confirme son envoi au service concerné. Elle passe alors à « Transmise ».</p></div><div class="buttons"><a class="btn light" href="#suivi">Voir les demandes</a>' +
-          btn("new", "Nouvelle demande", "plus") +
-          "</div>"
-        : '<form id="request">' +
-          form() +
-          '<div class="submit-line"><span class="required-note">* Champs obligatoires</span><button class="btn red">' +
-          icon("send") +
-          "Envoyer la demande</button></div></form>";
-      view.innerHTML =
-        '<div class="layout"><section class="panel">' +
-        head(
-          "ticket",
-          "Nouvelle demande",
-          "Renseignez les informations ci-dessous pour signaler un problème.",
-        ) +
-        '<div class="panel-body stack">' +
-        body +
-        "</div></section>" +
-        side(list) +
-        "</div>";
-      await qr();
-    } else if (page === "suivi") {
-      const list = await api("month?m=" + month);
-      if (seq !== revision) return;
-      view.innerHTML =
-        '<section class="panel tab-panel">' +
-        head(
-          "list",
-          "Suivi des demandes",
-          "Consultez les signalements du centre. Ouvrez une demande pour lire son observation.",
-        ) +
-        '<div class="toolbar"><div class="pager"><button class="sbtn" aria-label="Mois précédent" data-act="prev">' +
-        icon("left") +
-        "</button><strong>" +
-        dateTitle(month) +
-        '</strong><button class="sbtn" aria-label="Mois suivant" data-act="next" ' +
-        (month >= monthKey() ? "disabled" : "") +
-        ">" +
-        icon("right") +
-        '</button></div><span class="small">' +
-        list.length +
-        " demande" +
-        (list.length > 1 ? "s" : "") +
-        "</span></div>" +
-        (list.length
-          ? list.map((t) => row(t, false)).join("")
-          : empty(
-              "Aucune demande ce mois-ci",
-              "Les signalements de ce mois apparaîtront ici.",
-            )) +
-        "</section>" +
-        demoNote();
-    } else if (!boot.admin) {
-      view.innerHTML =
-        '<section class="panel login">' +
-        head(
-          "lock",
-          "Espace référent",
-          "Connectez-vous pour traiter les demandes.",
-        ) +
-        '<div class="panel-body"><form id="login" class="stack">' +
-        field("login", "Identifiant", "Votre identifiant", 80) +
-        field(
-          "password",
-          "Mot de passe",
-          "Votre mot de passe",
-          512,
-          "",
-          "password",
-        ) +
-        '<button class="btn">Se connecter</button></form>' +
-        "</div></section>";
-      $("#login [name=login]").autocomplete = "username";
-      $("#login [name=password]").autocomplete = "current-password";
-    } else {
-      tickets = await api("admin/list");
-      if (seq !== revision) return;
-      view.innerHTML = adminOverview() + demoNote();
-      renderAdminList();
+function renderAdminList(){
+ const rows=adminItems();
+ $("#admin-count").textContent=count(rows.length)+(filter==="all"?" au total":filter==="pending"?" à traiter":"");
+ $('[data-act="filters"]').textContent=(priority!=="all"||filter==="all")?"Filtres •":"Filtres";
+ document.querySelectorAll("[data-filter]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.filter===filter));
+ const exportBtn=$("#export");
+ exportBtn.innerHTML=icon("download")+"Exporter "+count(rows.length); exportBtn.disabled=!rows.length;
+ if(selected&&!rows.includes(selected))showTicket(null);
+ $("#admin-list").innerHTML=rows.length?rows.slice(0,limit).map(t=>`
+ <button class="rowbtn" data-id="${esc(t.id)}" data-act="ticket" aria-pressed="${selected?.id===t.id}">
+ <span class="line"><strong>${icon(category(t).symbol)} ${esc(titleOf(t))}</strong>
+ ${filter==="all"?badge(t.status):t.level==2 && t.status!=="resolved"?'<span class="urgent">Bloquant</span>':""}</span>
+ <span class="excerpt">${esc(t.observation)}</span>
+ <small>${esc(t.first)} ${esc(t.last)} · ${when(t.created)}</small>${icon("right")}</button>`).join("")+(rows.length>limit?btn("more","Afficher la suite","plus"):""):
+ search||priority!=="all"?empty("Aucun résultat","Modifiez votre recherche ou les filtres.")+btn("clear","Effacer les filtres"):
+ empty(filter==="pending"?"Aucune demande à traiter":"Aucune demande","Les nouvelles demandes apparaîtront ici.");
+}
+function exportTickets(){
+ const rows=adminItems();
+ if(!rows.length)return;
+ const url=URL.createObjectURL(workbook(rows));
+ const a=document.createElement("a");
+ a.href=url;
+ a.download="Signalements_CSP_Issoudun_"+new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Paris"}).format(new Date())+".xlsx";
+ document.body.append(a);a.click();a.remove();
+ setTimeout(()=>URL.revokeObjectURL(url),3000);
+ notice(count(rows.length)+(rows.length===1?" exportée.":" exportées."));
+}
+function syncPane(){
+ const single=!!selected&&!wide.matches;
+ for(const el of document.querySelectorAll(".top,.inbox"))el.inert=single;
+}
+wide.addEventListener("change",syncPane);
+function showTicket(t){
+ const pane=$(".pane");
+ selected=t;
+ document.body.classList.toggle("reading",!!t);
+ syncPane();
+ document.querySelectorAll(".rowbtn").forEach(b=>b.setAttribute("aria-pressed",b.dataset.id===t?.id));
+ if(!t){
+   if(history.state?.detail)history.back();
+   pane.innerHTML=empty("Sélectionnez une demande","Ouvrez une demande pour consulter le détail et préparer le mail d’intervention.");
+   return;
+ }
+ const mail=savedMailOf(t);
+ const action=t.status==="pending"?"Confirmer l’envoi du mail":t.status==="accepted"?"Marquer comme résolue":"";
+ pane.innerHTML=`<div class="paper">
+   <div class="line"><button class="btn text" data-act="back">${icon("left")}Demandes</button>${iconBtn("options","Actions sur la demande","more")}</div>
+   <div class="line"><h2>${esc(titleOf(t))}</h2>${badge(t.status)}</div>
+   <div class="line"><p>${esc(t.first)} ${esc(t.last)} · Matricule ${esc(mask(t.number))} · ${when(t.created)}</p><span class="${t.level==2?"urgent":"minor"}">${t.level==2?"Bloquant":"Niveau 1"}</span></div>
+   ${t.resolved?`<p>Résolue le ${stamp(t.resolved)}</p>`:""}
+   <div class="observation">${esc(t.observation)}</div>
+   <div class="line"><h3>Mail d’intervention</h3>${btn("mail","Modifier",null,"text")}</div>
+   <div class="line"><strong>Objet</strong>${btn("copy-subject","Copier","list","copy")}</div><div id="mail-subject">${esc(mail.subject)}</div>
+   <div class="line"><strong>Message</strong>${btn("copy","Copier","list","copy")}</div><div id="mail-body">${esc(mail.text)}</div>
+   ${btn("expand","Afficher le message complet",null,"text")}
+   </div>${action?`<div class="action">${t.status==="pending"?"<small>À confirmer après l’envoi dans votre messagerie.</small>":""}${btn("advance",action,"check","primary")}</div>`:""}`;
+ pane.scrollTop=0;$(".paper").scrollTop=0;
+ if(!wide.matches)$('[data-act="back"]').focus({preventScroll:true});
+}
+function mailEditor(reset=false){
+ const mail=reset?mailOf(selected):savedMailOf(selected);
+ dialog("Modifier le mail",`<form id="mail" class="stack">${field("subject","Objet","Objet",500,mail.subject)}
+ <label class="field"><span>Message</span><textarea rows="12" maxlength="12000" name="body" required>${esc(mail.text)}</textarea></label>
+ ${btn("reset-mail","Réinitialiser le texte","refresh","text")}${saveBar()}</form>`);
+}
+const saveBar=()=>`<div class="buttons">${btn("close","Annuler")}<button class="btn primary">Enregistrer</button></div>`;
+function typeLine(type=""){
+ return `<div class="type-line"><input aria-label="Type de problème" required maxlength="150" name="types" value="${esc(type)}"><span>${category({type}).label}</span>${iconBtn("remove-type","Retirer ce type","trash")}</div>`;
+}
+async function settings(){
+ const c=await api("admin/settings");
+ if(!$(".workspace"))return;
+ dialog("Paramètres",`<form class="stack" id="settings">
+ ${section("user","Compte référent")}${field("login","Identifiant","Identifiant",80,c.login)}
+ ${field("password","Nouveau mot de passe","Laisser vide pour le conserver",512,"","password",false)}
+ ${section("tool","Types de panne")}<p>La catégorie s’affiche à côté de chaque type. « Autres » reste disponible.</p>
+ <div id="types">${c.types.filter(t=>t!=="Autres").map(typeLine).join("")}</div>${btn("add-type","Ajouter un type","plus")}${saveBar()}</form>`);
+ $('#settings [name=password]').autocomplete="new-password";
+}
+function page(){
+ return ["suivi","referent"].includes(location.hash.slice(1))?location.hash.slice(1):"nouvelle";
+}
+function toolsBar(on){
+ $(".referent-tools")?.remove();
+ document.body.classList.toggle("admin",on);
+ if(on)$(".top-inner").insertAdjacentHTML("beforeend",`<div class="referent-tools"><button class="btn" data-act="export" id="export"></button>${iconBtn("settings","Paramètres","gear")}${iconBtn("logout","Déconnexion","out")}</div>`);
+}
+async function render(){
+ const seq=++revision, current=page();
+ close();toolsBar(false);selected=null;
+ document.body.classList.remove("reading");syncPane();
+ document.querySelectorAll("[data-tab]").forEach(a=>{
+  if(a.dataset.tab===current)a.setAttribute("aria-current","page");
+  else a.removeAttribute("aria-current");
+ });
+ view.innerHTML='<p class="loading" role="status">Chargement…</p>';
+ try{
+   if(!formURL.includes("#acces="))throw Error(missing);
+   const config=await api("bootstrap");
+   if(seq!==revision)return;
+   boot=config;
+   if(!boot.admin){tickets=[];filter="pending";search="";priority="all";limit=50;}
+   if(current==="nouvelle"){if(receipt)confirmation();else report();}
+   else if(current==="suivi"){
+     const rows=await api("month?m="+month);if(seq!==revision)return;
+     tracking=rows;trackingPage();
+   }else if(!boot.admin)login();
+   else {
+    const rows=await api("admin/list");if(seq!==revision)return;
+    tickets=rows;toolsBar(true);adminOverview();
+   }
+ }catch(err){
+   if(seq!==revision)return;
+   const code=/QR code/.test(err.message);
+   view.innerHTML=`<section class="panel pad narrow stack" role="alert"><h2>${code?"Accès au portail":"Chargement impossible"}</h2>
+   <p>${code?missing:esc(err.message)}</p>${btn("refresh","Réessayer","refresh","primary")}</section>`;
+ }
+}
+function refreshList(){
+ const list=$("#admin-list"),y=list.scrollTop, top=scrollY;
+ adminOverview();$("#admin-list").scrollTop=y;window.scrollTo(0,top);
+}
+function replaceTicket(t,stay=false){
+ tickets=tickets.map(old=>old.id===t.id?t:old);
+ if(!$(".workspace"))return;
+ if(stay){renderAdminList();showTicket(t);}else refreshList();
+}
+async function saveTicket(status,mail=savedMailOf(selected),stay=false){
+ const t=selected;
+ const updated=await api("admin/save",{id:t.id,mailSubject:mail.subject,mailBody:mail.text,status,previousStatus:t.status});
+ if(selected!==t)return;
+ close();replaceTicket(updated,stay);
+ notice(stay?"Mail enregistré.":status==="accepted"?"Demande transmise.":status==="resolved"?"Demande résolue.":"Demande remise à traiter.");
+}
+async function sendRequest(data){
+ normalized(data,boot.types);
+ const key=requestKey;
+ let result;
+ if(uncertain){
+   try {result=await api("receipt",{key});}catch {throw Error("Réception à vérifier. Reconnectez-vous puis réessayez, la saisie est conservée.");}
+ }
+ if(!result?.ticket){
+  try{result=await api("submit",{...data,key});}
+  catch(err){
+    uncertain=true;
+    try{result=await api("receipt",{key});uncertain=false;}
+    catch{throw Error("Envoi incertain. Réessayez après reconnexion pour vérifier la réception.");}
+    if(!result.ticket)throw err;
+  }
+ }
+ if(!result?.ok && !result?.ticket)throw Error("Vérifiez votre connexion puis réessayez.");
+ uncertain=false;
+ try{
+  if(data.remember)localStorage.setItem(storage,JSON.stringify({last:data.last,first:data.first,number:data.number}));
+  else localStorage.removeItem(storage);
+ }catch{}
+ receipt=result.ticket || {type:data.type,created:new Date().toISOString(),id:key,status:"pending"};
+ requestKey=crypto.randomUUID();
+ if(page()==="nouvelle")confirmation();
+}
+document.addEventListener("submit",async e=>{
+ e.preventDefault();
+ const f=e.target, button=e.submitter||f.querySelector("button:not([type=button])");
+ if(f.dataset.busy)return;
+ f.dataset.busy="1";button.disabled=true;f.querySelector(".form-msg")?.remove();
+ const fd=new FormData(f),data=Object.fromEntries(fd);
+ try{
+  if(f.id==="request")await sendRequest(data);
+  if(f.id==="login"){await api("login",data);await render();}
+  if(f.id==="settings"){
+    const types=fd.getAll("types").map(v=>v.trim()).filter(v=>v!=="Autres");
+    if(types.length>54||types.includes("")||new Set(types).size!==types.length)throw Error("Saisissez au maximum 54 types distincts, sans ligne vide.");
+    const r=await api("admin/settings",{...data,types:[...types,"Autres"]});
+    await render();notice(r.relogin?"Paramètres enregistrés. Reconnectez-vous.":"Paramètres enregistrés.");
+  }
+  if(f.id==="validate"){
+    const t=selected;
+    const updated=await api("admin/validate",{...data,id:t.id,regenerateMail:!!data.regenerate});
+    close();replaceTicket(updated,true);notice("Informations enregistrées.");
+  }
+  if(f.id==="mail")await saveTicket(selected.status,data,true);
+  if(f.id==="status")await saveTicket(data.status);
+  if(f.id==="filters"){
+    filter=data.filter;priority=data.level;limit=50;close();renderAdminList();$("#admin-list").scrollTop=0;
+  }
+ }catch(err){errorBox(f,err.message);}
+ finally{delete f.dataset.busy;button.disabled=false;}
+});
+document.addEventListener("invalid",e=>{
+ if(e.target.name==="type"){
+  const picker=e.target.closest(".problem-picker");
+  if(!picker.querySelector(".shown"))showCategory(picker,"",false);
+ }
+ if(e.target.closest(".person"))e.target.closest(".person").hidden=false;
+},true);
+document.addEventListener("change",e=>{
+ const el=e.target;
+ if(el.name==="type"){
+  const p=el.form.querySelector(".prec"),on=el.value==="Autres";
+  el.closest(".problem-picker").querySelectorAll("[data-category]").forEach(b=>b.setAttribute("aria-pressed",el.value?b.dataset.category===categoryOf(el.value):b.getAttribute("aria-pressed")));
+  p.hidden=!on;p.querySelector("input").required=on;
+  if(on)p.querySelector("input").focus();
+ }
+ if(el.name==="remember"&&!el.checked){try{localStorage.removeItem(storage);}catch{}}
+ if(el.id==="visible")$("#login [name=password]").type=el.checked?"text":"password";
+});
+document.addEventListener("input",e=>{
+ const el=e.target;
+ if(el.name==="types")el.nextElementSibling.textContent=category({type:el.value.trim()}).label;
+ if(el.id==="admin-search"){search=el.value;limit=50;renderAdminList();$("#admin-list").scrollTop=0;}
+ if(el.id==="lookup"){query=el.value;batch=25;showTracking();}
+});
+function filters(){
+ dialog("Filtres",`<form id="filters" class="stack"><label class="field"><span>Statut</span><select name="filter">
+ ${Object.entries({all:"Toutes",...plurals}).map(([id,label])=>`<option value="${id}" ${filter===id?"selected":""}>${label}</option>`).join("")}</select></label>
+ <label class="field"><span>Impact</span><select name="level"><option value="all">Tous les niveaux</option><option value="2">Bloquant</option><option value="1">Non bloquant</option></select></label>
+ <button class="btn primary">Appliquer</button>${btn("clear","Effacer les filtres")}</form>`);
+ $("#filters select[name=level]").value=priority;
+}
+function options(){
+ dialog("Actions sur la demande",`<div class="stack">${selected.status==="pending"?btn("edit","Modifier les informations","tool"):""}
+ ${btn("correct","Corriger le statut","refresh")}${btn("delete","Supprimer la demande","trash","danger")}</div>`);
+}
+async function copyText(b,subject){
+ const el=$(subject?"#mail-subject":"#mail-body");
+ try{await navigator.clipboard.writeText(el.textContent);}
+ catch{
+   const temp=document.createElement("textarea");temp.value=el.textContent;
+   document.body.append(temp);temp.select();const copied=document.execCommand("copy");temp.remove();
+   if(!copied){el.classList.add("expanded");window.getSelection().selectAllChildren(el);notice("Texte sélectionné. Utilisez la commande Copier de votre appareil.");return;}
+ }
+ b.innerHTML=icon("check")+"Copié";b.classList.add("done");
+ setTimeout(()=>{b.innerHTML=icon("list")+"Copier";b.classList.remove("done");},3500);
+}
+function backToList(){
+ const active=$('.rowbtn[aria-pressed=true]');
+ showTicket(null);active?.focus({preventScroll:true});
+}
+document.addEventListener("click",async e=>{
+ const target=e.target.closest("[data-tab],.brand");
+ if(target && target.hash==="#nouvelle" && receipt && page()==="nouvelle"){receipt=null;report();return;}
+ if(target && target.hash==="#referent" && selected){backToList();return;}
+ const categoryBtn=e.target.closest("[data-category]");
+ if(categoryBtn){showCategory(categoryBtn.closest(".problem-picker"),categoryBtn.dataset.category);return;}
+ const tab=e.target.closest("[data-filter]");
+ if(tab){filter=tab.dataset.filter;limit=50;renderAdminList();$("#admin-list").scrollTop=0;return;}
+ const b=e.target.closest("[data-act]");if(!b||b.disabled)return;
+ const a=b.dataset.act;
+ try{
+  if(a==="close")close();
+  if(a==="refresh")await render();
+  if(a==="identity"||a==="change"){
+    $(".identity").hidden=true;$(".person").hidden=false;
+    if(a==="change"){
+      for(const field of $(".person").querySelectorAll("input")){if(field.type==="checkbox")field.checked=false;else field.value="";}
+      try{localStorage.removeItem(storage);}catch{}
     }
-  } catch (e) {
-    if (seq === revision) {
-      view.innerHTML =
-        '<div class="panel panel-body tab-panel"><p role="alert">' +
-        esc(e.message) +
-        "</p>" +
-        btn("refresh", "Réessayer", "arrow") +
-        "</div>";
-    }
+    $(".person input").focus();
   }
-}
-function ticketDialog(t, editing = false) {
-  if (!t) { notice("Cette demande n’est plus disponible."); return; }
-  const mail = savedMailOf(t);
-  const title = t.type + " · " + t.last + " " + t.first;
-  const details = '<div class="admin-ticket-meta"><span>'+esc(stamp(t.created))+'</span>'+badge(t.status)+'<span>Niveau '+esc(t.level)+'</span><span>Matricule '+esc(t.number)+'</span></div>' +
-    '<div class="admin-observation"><strong>Observation</strong><p>'+esc(t.observation)+'</p></div>';
-  const data = editing ? '<form id="validate" data-id="'+esc(t.id)+'">'+form(t,true)+'<div class="submit-line"><button class="btn red">Enregistrer les informations</button></div></form>' :
-    '<form id="admin-ticket-form" class="stack" data-id="'+esc(t.id)+'">'+
-    '<div class="admin-status-picker"><label class="field"><span>Statut de la demande</span><select name="status">'+Object.entries(states).map(([status,label])=>'<option value="'+status+'"'+(t.status===status?' selected':'')+'>'+esc(label)+'</option>').join("")+'</select></label><button class="btn outline" type="submit">'+icon("check")+'Changer le statut</button></div>'+
-    '<div class="admin-mail-heading"><h3>Mail d’intervention</h3><p class="small">Modifiez le texte puis copiez-le dans votre messagerie.</p></div>'+
-    '<label class="field"><span>Objet du mail</span><input id="mail-subject" name="mailSubject" maxlength="500" required value="'+esc(mail.subject)+'"></label>'+
-    '<div class="buttons">'+btn("copy-subject","Copier l’objet","list","light")+'</div>'+
-    '<label class="field"><span>Message</span><textarea id="mail-body" name="mailBody" rows="10" maxlength="12000" required>'+esc(mail.text)+'</textarea></label>'+
-    '<div class="buttons">'+btn("copy","Copier le message","list","red")+btn("reset-mail","Réinitialiser le texte","refresh","light")+'</div>'+
-    (t.status === "pending" ? '<div class="admin-status-actions"><button type="submit" class="btn red" data-status="accepted">'+icon("check")+'Confirmer l’envoi du mail</button></div>' : '')+
-    '<div class="admin-bottom-actions">'+(t.status==="pending"?btn("edit","Modifier les informations","tool","light"):"")+btn("delete-ticket","Supprimer la demande","trash","danger")+'</div></form>';
-  dialog(title,'<div id="ticket" data-id="'+esc(t.id)+'">'+details+data+'</div>');
-}
-async function openSettings() {
-  const c = await api("admin/settings");
-  dialog(
-    "Paramètres",
-    '<form class="stack" id="settings">' +
-      section("user", "Compte référent") +
-      field("login", "Identifiant", "Identifiant", 80, c.login) +
-      field(
-        "password",
-        "Nouveau mot de passe",
-        "Laisser vide pour conserver le mot de passe",
-        512,
-        "",
-        "password",
-        false,
-      ) +
-      '<label class="field"><span>Types de problème · un par ligne</span><textarea name="types" rows="7" required>' +
-      esc(c.types.join("\n")) +
-      '</textarea></label><p class="small">« Autres » reste disponible pour les cas particuliers.</p><button class="btn">Enregistrer les paramètres</button></form>',
-  );
-}
-document.addEventListener("click", (e) => {
-  const button = e.target.closest("[data-category]");
-  if (button) showCategory(button.closest(".problem-picker"), button.dataset.category);
-});
-document.addEventListener("invalid", (e) => {
-  if (e.target.name === "type") {
-    const picker = e.target.closest(".problem-picker");
-    if (picker) showCategory(picker, "", false);
+  if(a==="new"){receipt=null;report();}
+  if(a==="track"){focusId=receipt.id;month=monthKey(receipt.created);location.hash="suivi";}
+  if(a==="clear-query"){$("#lookup").value=query="";showTracking();}
+  if(a==="batch"){batch+=25;showTracking();}
+  if(a==="prev"||a==="next"){
+    const d=new Date(month+"-15T12:00Z");
+    d.setUTCMonth(d.getUTCMonth()+(a==="prev"?-1:1));
+    month=d.toISOString().slice(0,7);focusId="";batch=25;await render();
   }
-}, true);
-document.addEventListener("change", (e) => {
-  if (e.target.name === "type") {
-    const f = e.target.form,
-      p = f.querySelector(".prec"),
-      on = e.target.value === "Autres";
-    const picker = e.target.closest(".problem-picker");
-    if (picker && e.target.value) {
-      const active = categoryOf(e.target.value);
-      picker.querySelectorAll("[data-category]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.category === active)));
-    }
-    p.hidden = !on;
-    p.querySelector("input").required = on;
-    if (on) p.querySelector("input").focus();
+  if(a==="qr"){
+    dialog("QR code du formulaire",`<div class="print-sheet stack"><img src="assets/logo-sdis36.png" alt="SDIS 36"><h2>Assistance CSP Issoudun</h2><p>Scannez pour signaler une panne.</p><canvas class="qr"></canvas></div>${btn("print","Imprimer","print","primary")}`);
+    await qr();
   }
-  if (e.target.name === "remember" && !e.target.checked) {
-    try {
-      localStorage.removeItem(storage);
-    } catch {}
+  if(a==="print")window.print();
+  if(a==="tools")dialog("Outils du référent",`<div class="stack">${adminItems().length?btn("export","Exporter "+count(adminItems().length)+" sur Excel","download"):""}${btn("settings","Paramètres","gear")}${btn("logout","Déconnexion","out")}</div>`);
+  if(a==="logout"){b.disabled=true;await api("admin/logout",{});tickets=[];search="";filter="pending";priority="all";await render();}
+  if(a==="settings")await settings();
+  if(a==="add-type"){$("#types").insertAdjacentHTML("beforeend",typeLine());$("#types .type-line:last-child input").focus();}
+  if(a==="remove-type")b.closest(".type-line").remove();
+  if(a==="filters")filters();
+  if(a==="clear"){close();priority="all";filter="all";search="";$("#admin-search").value="";limit=50;renderAdminList();}
+  if(a==="export"){
+    b.disabled=true;
+    const fresh=await api("admin/list");
+    const previous=adminItems().map(t=>t.id).sort().join();
+    tickets=fresh;
+    close();
+    if(previous!==adminItems().map(t=>t.id).sort().join()){
+      refreshList();notice("La liste a changé. Vérifiez le nombre de demandes puis relancez l’export.");
+    }else exportTickets();
   }
-});
-document.addEventListener("submit", async (e) => {
-  const f = e.target;
-  e.preventDefault();
-  const button = e.submitter;
-  button.disabled = true;
-  const data = Object.fromEntries(new FormData(f));
-  try {
-    if (f.id === "request") {
-      await api("submit", { ...data, key: requestKey });
-      try {
-        if (data.remember)
-          localStorage.setItem(
-            storage,
-            JSON.stringify({
-              last: data.last,
-              first: data.first,
-              number: data.number,
-            }),
-          );
-        else localStorage.removeItem(storage);
-      } catch {}
-      success = true;
-      requestKey = crypto.randomUUID();
-      await render();
-      $("#view").scrollIntoView({ block: "start" });
-    } else if (f.id === "login") {
-      await api("login", data);
-      await render();
-    } else if (f.id === "validate") {
-      const t = await api("admin/validate", { id: f.dataset.id, ...data });
-      await render();
-      ticketDialog(t);
-      notice("Le mail est prêt à copier.");
-    } else if (f.id === "admin-ticket-form") {
-      const status = button.dataset.status || data.status;
-      const updated = await api("admin/save", {id:f.dataset.id,mailSubject:data.mailSubject,mailBody:data.mailBody,status});
-      await render();
-      if (button.dataset.status !== "accepted") ticketDialog(updated);
-      notice(status === "accepted" ? "Demande transmise." : "Demande enregistrée.");
-    } else if (f.id === "settings") {
-      const r = await api("admin/settings", {
-        ...data,
-        types: data.types
-          .split("\n")
-          .map((s) => s.trim())
-          .filter(Boolean),
-      });
-      await render();
-      notice(
-        r.relogin
-          ? "Paramètres enregistrés. Reconnectez-vous."
-          : "Paramètres enregistrés.",
-      );
-    }
-  } catch (err) {
-    errorBox(f, err.message);
-  } finally {
-    button.disabled = false;
+  if(a==="more"){limit+=50;renderAdminList();}
+  if(a==="ticket"){
+    if(!wide.matches && !history.state?.detail)history.pushState({detail:true},"",location.href);
+    showTicket(tickets.find(t=>t.id===b.dataset.id));
   }
-});
-document.addEventListener("input", e => {
-  if (e.target.id === "admin-search") { search = e.target.value; limit = 50; renderAdminList(); }
-});
-document.addEventListener("click", async (e) => {
-  const status = e.target.closest("[data-filter]");
-  if (status) { filter = status.dataset.filter; limit = 50; renderAdminList(); return; }
-  const b = e.target.closest("[data-act]");
-  if (!b || b.disabled) return;
-  const a = b.dataset.act;
-  try {
-    if (a === "close") close();
-    else if (a === "refresh") await render();
-    else if (a === "new") {
-      success = false;
-      await render();
-    } else if (a === "qr") {
-      dialog(
-        "QR code du formulaire",
-        '<div class="print-sheet"><img src="assets/logo-sdis36.png" alt="SDIS 36"><h2>Assistance CSP Issoudun</h2><p>Scannez pour signaler un problème technique.</p><canvas class="qr"></canvas><p class="small">' +
-          esc(formURL) +
-          "</p>" +
-          (boot.demo
-            ? '<p class="small">QR code de la démonstration privée.</p>'
-            : "") +
-          '</div><div class="buttons">' +
-          btn("print", "Imprimer", "print", "light") +
-          "</div>",
-      );
-      await qr();
-    } else if (a === "print") print();
-    else if (a === "prev" || a === "next") {
-      const d = new Date(month + "-15T12:00Z");
-      d.setUTCMonth(d.getUTCMonth() + (a === "prev" ? -1 : 1));
-      month = d.toISOString().slice(0, 7);
-      await render();
-    } else if (a === "logout") {
-      search = ""; filter = "all"; tickets = [];
-      await api("admin/logout", {});
-      await render();
-    } else if (a === "pending" || a === "all") {
-      filter = a;
-      limit = 50;
-      await render();
-    } else if (a === "more") {
-      limit += 50;
-      renderAdminList();
-    } else if (a === "settings") await openSettings();
-    else if (a === "ticket")
-      ticketDialog(tickets.find((t) => t.id === b.dataset.id));
-    else if (a === "copy" || a === "copy-subject") {
-      const field = $(a === "copy" ? "#mail-body" : "#mail-subject");
-      try { await navigator.clipboard.writeText(field.value); }
-      catch { field.focus();field.select(); if(!document.execCommand("copy")) {notice("Texte sélectionné. Utilisez la commande Copier de votre appareil.");return;} }
-      notice(a === "copy" ? "Message copié." : "Objet copié.");
-    } else if (a === "export") {
-      b.disabled = true;
-      await exportTickets();
-    } else if (a === "delete-ticket") {
-      if (!confirm("Supprimer définitivement cette demande ?")) return;
-      b.disabled = true;
-      await api("admin/delete", {id:$("#ticket").dataset.id});
-      await render();
-      notice("Demande supprimée.");
-    } else if (a === "reset-mail") {
-      if (!confirm("Remplacer le texte personnalisé par le mail type ?")) return;
-      const t = tickets.find(t=>t.id===$("#ticket").dataset.id);
-      const mail = mailOf(t);
-      $("#mail-subject").value = mail.subject;
-      $("#mail-body").value = mail.text;
-    } else if (a === "edit") { ticketDialog(tickets.find(t=>t.id===$("#ticket").dataset.id),true); }
-    else if (a === "resolve" || a === "sent") {
-      b.disabled=true;
-      const t=await api("admin/"+a,{id:$("#ticket").dataset.id});
-      await render();
-      if (a === "resolve") ticketDialog(t);
-      notice(a==="sent"?"Demande transmise.":"Demande marquée comme résolue.");
-    }
-  } catch (err) {
-    errorBox(dlg.open ? $("#dialog-body") : view, err.message);
-  } finally {
-    b.disabled = false;
+  if(a==="back")backToList();
+  if(a==="options")options();
+  if(a==="mail")mailEditor();
+  if(a==="reset-mail"&&confirm("Remplacer le texte personnalisé par le mail type ?"))mailEditor(true);
+  if(a==="copy"||a==="copy-subject")await copyText(b,a==="copy-subject");
+  if(a==="expand"){
+    const expanded=$("#mail-body").classList.toggle("expanded");
+    b.textContent=expanded?"Réduire le message":"Afficher le message complet";b.setAttribute("aria-expanded",expanded);
   }
+  if(a==="advance"){
+    b.disabled=true;
+    await saveTicket(selected.status==="pending"?"accepted":"resolved");
+  }
+  if(a==="edit"){
+    const t=selected, current=savedMailOf(t),auto=mailOf(t);
+    const custom=current.subject!==auto.subject||current.text!==auto.text;
+    dialog("Modifier les informations",`<form id="validate" class="stack">${form(t)}<label class="check"><input type="checkbox" name="regenerate" ${custom?"":"checked"}>Régénérer le mail et remplacer son contenu</label>${saveBar()}</form>`);
+  }
+  if(a==="correct")dialog("Corriger le statut",`<form class="stack" id="status"><p>Cette correction ne déclenche aucun envoi de mail.</p>
+    <label class="field"><span>Statut</span><select name="status">${Object.entries(states).map(([k,v])=>`<option value="${k}" ${selected.status===k?"selected":""}>${v}</option>`).join("")}</select></label>${saveBar()}</form>`);
+  if(a==="delete"&&confirm("Supprimer définitivement cette demande ?")){
+    b.disabled=true;const id=selected.id;
+    await api("admin/delete",{id});tickets=tickets.filter(t=>t.id!==id);close();refreshList();notice("Demande supprimée.");
+  }
+ }catch(err){
+   if(err.message.includes("Connectez-vous")){await render();notice(err.message);}else if(dlg.open)errorBox($("#dialog-body"),err.message);else notice(err.message);
+ }finally{b.disabled=false;}
 });
-window.addEventListener("hashchange", () => {
-  month = monthKey();
-  success = false;
-  render();
-  window.scrollTo(0, 0);
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!dlg.open&&selected)backToList();});
+window.addEventListener("popstate",()=>{
+ if(page()==="referent"&&selected&&!history.state?.detail){close();backToList();}
 });
-document
-  .querySelectorAll("[data-i]")
-  .forEach((n) => (n.outerHTML = icon(n.dataset.i)));
+window.addEventListener("hashchange",()=>{
+ if(!focusId || page()!=="suivi"){month=monthKey();focusId="";}
+ if(page()!=="nouvelle")receipt=null;
+ query="";batch=25;
+ if(page()==="referent"){filter="pending";priority="all";search="";limit=50;}
+ render();window.scrollTo(0,0);
+});
+document.querySelectorAll("[data-i]").forEach(n=>n.outerHTML=icon(n.dataset.i));
 render();
