@@ -132,9 +132,39 @@ function categoryOf(type) {
   if (/^(Session|Internet|Application|Informatique|Logiciel)\b/i.test(type)) return "it";
   return "other";
 }
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+const radioStill = "assets/radio-36-still.webp";
+const radioLoop = "assets/radio-36.webp";
+let radioPlaying = !reducedMotion.matches && !navigator.connection?.saveData;
+let radioLoaded = false;
+const radioLabel = () => radioPlaying ? "Arrêter l’animation de la radio" : "Lancer l’animation de la radio";
+const radio = () => `<button type="button" class="radio-motion" aria-label="${radioLabel()}">
+  <img src="${radioPlaying && radioLoaded ? radioLoop : radioStill}" width="384" height="192" alt="" decoding="async" fetchpriority="low">
+</button>`;
+function playRadio(enabled) {
+  radioPlaying = enabled;
+  const control = $(".radio-motion");
+  if (!control) return;
+  control.setAttribute("aria-label",radioLabel());
+  control.querySelector("img").src = enabled ? radioLoop : radioStill;
+}
+// The small still appears first, even on a slow connection.
+view.addEventListener("load", e => {
+  const img = e.target;
+  if (!img.matches(".radio-motion img")) return;
+  if (img.getAttribute("src") === radioLoop) radioLoaded = true;
+  else if (radioPlaying) img.src = radioLoop;
+}, true);
+view.addEventListener("error", e => {
+  if (e.target.matches(".radio-motion img") && e.target.getAttribute("src") === radioLoop) {
+    radioLoaded = false;
+    playRadio(false);
+  }
+}, true);
+reducedMotion.addEventListener("change", e => playRadio(!e.matches && !navigator.connection?.saveData));
 const banner = title => `<header class="banner">
   <div><span class="kicker"><i aria-hidden="true"></i>Assistance technique</span><h2>${esc(title)}</h2></div>
-  <img src="assets/fourgon.svg" width="400" height="180" alt="">
+  ${radio()}
 </header>`;
 const equipment = t => `<span class="device" aria-hidden="true">${equipmentIcon(category(t).key)}</span>`;
 const searchBox = (id, label, placeholder, value) => `<label class="search">${icon("search")}<input type="search" aria-label="${label}" id="${id}" placeholder="${placeholder}" value="${esc(value)}"></label>`;
@@ -316,7 +346,7 @@ function showTicket(t){
  document.querySelectorAll(".rowbtn").forEach(b=>b.setAttribute("aria-pressed",b.dataset.id===t?.id));
  if(!t){
    if(history.state?.detail)history.back();
-   pane.innerHTML=`<div class="waiting"><div class="station"><img src="assets/fourgon.svg" width="400" height="180" alt=""></div><h3>Sélectionnez une demande</h3><p>Le détail et le mail d’intervention s’afficheront ici.</p></div>`;
+   pane.innerHTML=`<div class="waiting"><div class="station">${radio()}</div><h3>Sélectionnez une demande</h3><p>Le détail et le mail d’intervention s’afficheront ici.</p></div>`;
    return;
  }
  const mail=savedMailOf(t);
@@ -515,6 +545,7 @@ function backToList(){
  showTicket(null);active?.focus({preventScroll:true});
 }
 document.addEventListener("click",async e=>{
+ if(e.target.closest(".radio-motion")){playRadio(!radioPlaying);return;}
  const target=e.target.closest("[data-tab],.brand");
  if(target && target.hash==="#nouvelle" && receipt && page()==="nouvelle"){receipt=null;report();return;}
  if(target && target.hash==="#referent" && selected){backToList();return;}

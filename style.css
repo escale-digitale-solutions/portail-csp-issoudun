@@ -83,15 +83,19 @@ footer{display:flex;justify-content:space-between;align-items:center;gap:8px;col
  repeating-linear-gradient(0deg,transparent 0 29px,#b6d2fb0a 29px 30px);
  mask-image:linear-gradient(90deg,transparent,#000 58%)
 }
-.banner img{display:block;position:absolute;right:2%;bottom:3%;width:43%;height:auto;max-height:96%;object-fit:contain;object-position:bottom right;z-index:-1}
-.banner>div{max-width:61%}
+.radio-motion{display:block;width:100%;touch-action:manipulation}
+.radio-motion:focus-visible{outline:2px solid #b9ddff;outline-offset:-4px;border-radius:12px}
+.radio-motion img{display:block;width:100%;height:auto;pointer-events:none}
+.banner .radio-motion{position:absolute;inset:0 0 0 auto;width:43%;height:100%;z-index:0}
+.banner .radio-motion img{height:100%;object-fit:contain}
+.banner>div{z-index:1;pointer-events:none;max-width:61%}
 .banner h2{font-size:clamp(30px,3vw,38px);letter-spacing:-.045em;text-wrap:balance}
 .kicker{font-size:12px;line-height:1.2;font-weight:700;letter-spacing:.13em;color:#d4e5fd;text-transform:uppercase;margin-bottom:10px;gap:11px}
 .kicker i{display:block;width:5px;height:12px;transform:skewX(-22deg);background:#ff5742;box-shadow:8px 0 #ff5742,16px 0 #ff5742;margin:0 16px 0 2px}
 .narrow .banner{min-height:126px}
 .narrow .banner h2{font-size:29px}
 .narrow .banner .kicker{font-size:11px}
-.narrow .banner img{width:44%;bottom:7%}
+.narrow .banner .radio-motion{width:44%}
 fieldset{border:0}
 legend,.field>span{display:block;font-weight:700;margin-bottom:8px}
 legend,.description>span,.person h3{letter-spacing:-.025em;font-size:18px;line-height:1.3;margin-bottom:12px}
@@ -228,7 +232,8 @@ canvas.qr{width:94px!important;height:auto!important;display:block}
 .waiting h3{display:block;margin:24px auto 8px;font-size:23px}
 .waiting p{max-width:300px;margin:auto}
 .station{max-width:270px;border-radius:20px;margin:auto;padding:8px}
-.station img{display:block;width:100%;height:auto}
+.station .radio-motion{max-height:115px}
+.station img{max-height:115px;object-fit:contain}
 .paper{padding:12px var(--pad) 24px;flex:1}
 .paper>.line{margin:4px 0 10px}
 .case-title{gap:12px;margin:12px auto}
@@ -315,7 +320,7 @@ body:has(dialog[open]){overflow:hidden}
  .narrow{max-width:none}
  .banner,.inbox-head{border-radius:0}
  .banner,.narrow .banner{min-height:104px;padding-block:14px}
- .banner img,.narrow .banner img{width:48%;max-width:245px;bottom:4%;right:1%}
+ .banner .radio-motion,.narrow .banner .radio-motion{width:53.3333%;max-width:264px}
  .banner h2,.narrow .banner h2{font-size:clamp(25px,6.6vw,30px)}
  .banner>div{max-width:55%}
  .kicker,.narrow .banner .kicker{font-size:11px;letter-spacing:.085em;gap:8px;margin-bottom:7px}
