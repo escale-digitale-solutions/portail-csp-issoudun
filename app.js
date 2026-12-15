@@ -25,7 +25,7 @@ const dateTitle = (m) => monthLabel(m).replace(/^./, (c) => c.toUpperCase());
 const formURL = shareURL();
 let boot, month=monthKey(), filter="pending", search="", tickets=[], limit=50,
   requestKey=crypto.randomUUID(), revision=0, toastTimer, activeTrigger,
-  receipt, uncertain=false, focusId="", tracking=[], query="", batch=25, selected=null, priority="all";
+  receipt, focusId="", tracking=[], query="", batch=25, selected=null, priority="all";
 const wide=matchMedia("(min-width: 1000px)");
 const fold=v=>String(v).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim();
 const count=n=>n+" demande"+(n===1?"":"s");
@@ -217,7 +217,7 @@ function form(t) {
     <div class="person stack" ${known?"hidden":""}>
     ${section("user", t?"Identité de l’agent":"Votre identité")}
     <div class="names">${field("last","Nom","Nom",80,name.last)}${field("first","Prénom","Prénom",80,name.first)}${field("number","Matricule","Matricule",32,name.number)}</div>
-    ${t?"":`<label class="check"><input type="checkbox" name="remember" ${known?"checked":""}>Mémoriser sur mon appareil personnel</label>`}</div>`;
+    ${t?"":`<label class="check"><input type="checkbox" name="remember" ${known?"checked":""}>Mémoriser mon identité et mon suivi sur cet appareil personnel</label>`}</div>`;
 }
 async function qr() {
   if (!window.QR) return;
@@ -227,7 +227,7 @@ async function qr() {
 }
 function report() {
   view.innerHTML=`<div class="layout"><section class="panel report">${banner("Signaler une panne")}
-  <form class="stack" id="request">${form()}<button class="btn primary">${icon("send")}Envoyer la demande</button></form></section>
+  <form class="stack" id="request">${draft?'<p class="form-msg">Une demande reste à vérifier. <a href="#suivi"><u>Ouvrir mon suivi</u></a></p>':''}${form()}<button class="btn primary">${icon("send")}Envoyer la demande</button></form></section>
   <aside><section class="panel pad stats"><h3>${icon("chart")}Suivi du centre</h3><p>${dateTitle(monthKey())}</p><div id="summary"></div>
   <a class="btn light" href="#suivi">Voir les demandes ${icon("arrow")}</a></section>
   <section class="panel qr-tile"><canvas class="qr"></canvas><div><h3>Accès par QR code</h3>${btn("qr","Afficher et imprimer","print","text")}</div></section></aside></div>${demoNote()}`;
@@ -251,30 +251,150 @@ const explanation={
 function confirmation(){
   view.innerHTML=`<section class="panel pad narrow stack success" role="status"><div class="confirmed">${icon("check")}</div><h2>Demande enregistrée</h2>
   <div class="summary"><div class="line"><h3>${equipment(receipt)} ${esc(category(receipt).label)}</h3>${badge(receipt.status)}</div>
-  <p>${stamp(receipt.created)} · CSP Issoudun</p></div>
+  <strong class="name">${agentName(receipt)}</strong><p>Envoyée le ${stamp(receipt.created)} · CSP Issoudun</p><details class="receipt-motif"><summary>Motif ${icon('right')}</summary><p>${esc(receipt.observation)}</p></details></div>
   <p>${explanation[receipt.status]}</p>${btn("track","Suivre cette demande","arrow","primary")}${btn("new","Nouvelle demande","plus")}</section>`;
   window.scrollTo(0,0);
 }
+// A random browser secret is distinct from the ticket IDs visible to the centre.
+const ownerKey='csp.private.v1', draftKey='csp.unsent.v1';
+const read=(store,key)=>{try{return JSON.parse(store.getItem(key))}catch{return null}};
+let access=read(sessionStorage,ownerKey)||read(localStorage,ownerKey);
+let draft=read(sessionStorage,draftKey), centreView=false;
+if(draft)requestKey=draft.key;
+function clearAccess(){
+ access=null;draft=null;receipt=null;requestKey=crypto.randomUUID();tracking=[];
+ for(const store of [localStorage,sessionStorage]){try{[ownerKey,storage,draftKey].forEach(k=>store.removeItem(k))}catch{}}
+}
+function setOwner(data){
+ const identity=JSON.stringify([data.first,data.last,data.number].map(fold));
+ if(access?.identity!==identity)access={identity,owner:crypto.randomUUID().replaceAll('-','')+crypto.randomUUID().replaceAll('-','')};
+ access.saved=!!data.remember;
+ try{
+  localStorage.removeItem(ownerKey);sessionStorage.removeItem(ownerKey);
+  (access.saved?localStorage:sessionStorage).setItem(ownerKey,JSON.stringify(access));
+ }catch{access.saved=false;try{sessionStorage.setItem(ownerKey,JSON.stringify(access))}catch{}}
+}
+function saveDraft(value){
+ draft=value;
+ try{if(value)sessionStorage.setItem(draftKey,JSON.stringify(value));else sessionStorage.removeItem(draftKey)}catch{}
+}
+function personalCard(t,failed=false){
+ const title=failed?(t.unknown?'Envoi à vérifier':'Non envoyée'):'';
+ return `<details class="track personal" ${t.id===focusId?'open id="mine"':''}><summary>
+ ${equipment(t)}<span class="agent"><strong class="name">${agentName(t)}</strong><span class="kind">${esc(titleOf(t))}</span></span>
+ ${failed?'<span class="badge failed">'+esc(title)+'</span>':badge(t.status)}
+ <span class="stamp ${failed?'failed':''}">${icon(failed?'alert':'check')}${failed?'Tentative du ':'Envoyée le '}${stamp(t.created)}</span>
+ <span class="motif-toggle">Motif ${icon('right')}</span></summary>
+ <p class="motif">${esc(t.observation)}</p></details>
+ ${failed?'<div class="retry"><p>'+(t.unknown?'La réception reste à vérifier.':'Le CSP n’a pas reçu cette demande.')+'</p>'+btn('retry-request','Réessayer','refresh')+'</div>':''}`;
+}
 function trackingPage(){
-  view.innerHTML=`<section class="panel tracking">${banner("Suivi du centre")}<div class="pad stack">
-  <div class="tracking-tools"><div class="line pager">${iconBtn("prev","Mois précédent","left")}<strong>${dateTitle(month)}</strong>${iconBtn("next","Mois suivant","right")}</div>${iconBtn("refresh","Actualiser","refresh")}</div>
-  ${searchBox("lookup","Rechercher un matériel","Rechercher un matériel…",query)}
-  <div id="tracking-list"></div></div></section>`;
-  $('[data-act="next"]').disabled=month>=monthKey();
-  showTracking(true);
+ const personal=!centreView;
+ view.innerHTML=`<section class="panel tracking ${personal?'mine-view':''}">${banner(personal?"Mes demandes":"Suivi du centre")}<div class="pad stack">
+ <div class="view-switch">${btn("personal","Mes demandes","user",personal?"light":"outline")}${btn("centre","Centre","list",personal?"outline":"light")}</div>
+ ${personal?'<p class="private">'+icon('lock')+(access?.saved?'Suivi mémorisé sur ce navigateur.':'Suivi limité à cet onglet. Fermez-le après usage sur un appareil partagé.')+'</p>':'<p class="minor">Suivi anonyme du centre, y compris les demandes antérieures.</p>'}
+ <div class="tracking-tools"><div class="line pager">${iconBtn("prev","Mois précédent","left")}<strong>${dateTitle(month)}</strong>${iconBtn("next","Mois suivant","right")}</div>${iconBtn("refresh","Actualiser","refresh")}</div>
+ ${personal&&draft?'<div>'+personalCard({...draft.data,created:draft.at,unknown:draft.unknown,id:draft.key},true)+btn("discard","Écarter cette tentative",null,"text")+'</div>' :''}
+ ${!personal||tracking.length>5?searchBox("lookup","Rechercher un matériel","Rechercher un matériel…",query):''}
+ <div id="tracking-list"></div>
+ ${personal&&tracking.length?'<p class="minor"><strong>À traiter</strong> indique que le CSP a reçu votre demande. Elle passe à <strong>Transmise</strong> quand le référent confirme l’envoi du mail au service concerné.</p>':''}
+ ${personal&&(access||draft)?btn('forget-access','Effacer mon accès sur cet appareil','out','text'):''}
+ </div></section>`;
+ $('[data-act="next"]').disabled=month>=monthKey();
+ showTracking(true);
 }
 function showTracking(jump=false){
-  const rows=tracking.filter(t=>fold(category(t).label).includes(fold(query)));
-  const index=rows.findIndex(t=>t.id===focusId);
-  if(jump && index>=batch)batch=Math.ceil((index+1)/25)*25;
-  $("#tracking-list").innerHTML=rows.length?`<p>${count(rows.length)}</p>`+rows.slice(0,batch).map(t=>`
-    <details class="track" ${t.id===focusId?'open id="mine"':""}><summary>${equipment(t)}<span><strong>${esc(category(t).label)}</strong><small>${when(t.created)}</small></span>${badge(t.status)}${icon("right")}</summary>
-    <p>${explanation[t.status]}</p></details>`).join("")+(rows.length>batch?btn("batch","Afficher la suite","plus"):""):
-    query?empty("Aucun résultat","Essayez un autre matériel.")+btn("clear-query","Effacer la recherche"):empty("Aucune demande ce mois-ci","Les signalements du centre apparaîtront ici.");
-  if(jump && focusId){
-    if(index>=0)$("#mine").scrollIntoView({block:"center"});
-    else notice("Cette demande n’est plus disponible.");
-  }
+ const rows=tracking.filter(t=>fold(category(t).label+' '+titleOf(t)).includes(fold(query)));
+ const index=rows.findIndex(t=>t.id===focusId);
+ if(jump&&index>=batch)batch=Math.ceil((index+1)/25)*25;
+ $('#tracking-list').innerHTML=rows.length?(centreView?'<p>'+count(rows.length)+'</p>':'')+rows.slice(0,batch).map(t=>centreView?
+ `<details class="track"><summary>${equipment(t)}<span><strong>${esc(category(t).label)}</strong><small>${when(t.created)}</small></span>${badge(t.status)}${icon('right')}</summary><p>${explanation[t.status]}</p></details>`:personalCard(t)).join('')+(rows.length>batch?btn('batch','Afficher la suite','plus'):''):
+ query?empty('Aucun résultat','Essayez un autre matériel.')+btn('clear-query','Effacer la recherche'):centreView?empty('Aucune demande ce mois-ci','Les signalements du centre apparaîtront ici.'):draft?'':empty('Aucune demande personnelle ce mois-ci','Les nouvelles demandes envoyées depuis ce navigateur apparaîtront ici. Pour les anciennes demandes, consultez le suivi du centre.');
+ if(jump&&focusId)$('#mine')?.scrollIntoView({block:'center'});
+}
+const agentName=t=>esc(t.first)+' '+esc(t.last.toLocaleUpperCase('fr-FR'));
+const units=[1,2,3,4], unitName=n=>'BIP '+n+' ISO';
+let loans=null,registerVersion=0;
+const activeUnit=n=>loans?.find(l=>l.unit===n&&!l.returned);
+const related=t=>loans?.find(l=>l.ticket===t.id&&!l.returned);
+const available=()=>loans?units.filter(n=>!activeUnit(n)):[];
+const total=(n,label)=>n+' '+label+(n>1?'s':'');
+const loanButton=(action,n,label,caption,style='outline')=>`<button type="button" class="btn ${style}" data-act="${action}" data-unit="${n}" aria-label="${caption} ${unitName(n)}">${label}</button>`;
+function registerHTML(){
+ if(!loans)return btn('stock','Recharger le registre','refresh','light');
+ const free=available().length;
+ const logs=loans.filter(l=>l.returned);
+ return `<div class="subline"><div class="tally"><strong><i></i>${total(free,'disponible')}</strong><strong><i></i>${4-free} en prêt</strong></div>
+ <span class="meter" aria-hidden="true">${units.map(n=>'<span class="'+(n<=free?'':'out')+'"></span>').join('')}</span></div>
+ <div class="units">${units.map(n=>{
+  const l=activeUnit(n);
+  return `<article class="unit ${l?'occupied':'free'}">
+    <div class="unit-top"><h3>${equipmentIcon('bip')}${unitName(n)}</h3><span class="badge ${l?'orange':'green'}">${l?'En prêt':'Disponible'}</span></div>
+    ${l?`<div class="owner"><strong class="name">${agentName(l)}</strong><span class="time">${icon('calendar')}Depuis le ${stamp(l.lent,false)}</span></div>`:'<div class="owner"><span class="name">En stock au CSP</span></div>'}
+    ${l?loanButton('give-back',n,'<span><span class="shorten">Enregistrer le </span><span class="return-label">retour</span></span>','Enregistrer le retour du'):loanButton('lend',n,icon('plus')+'Attribuer','Attribuer le','primary')}
+  </article>`;
+ }).join('')}</div>
+ <details class="history"><summary>${icon('clock')}Historique des retours (${logs.length})${icon('right')}</summary>
+ ${logs.map(l=>`<div class="logrow"><div><strong>${agentName(l)}</strong><small>${unitName(l.unit)}</small></div><p>Prêté le ${stamp(l.lent)}<br>Rendu le ${stamp(l.returned)}</p></div>`).join('')||'<p>Aucun retour enregistré.</p>'}</details>`;
+}
+function loanAction(t){
+ const l=related(t);
+ if(l)return loanButton('give-back',l.unit,unitName(l.unit)+' · Enregistrer le retour','Enregistrer le retour du');
+ if(!loans||!available().length)return btn('stock',loans?'Tous les bips sont en prêt · Voir le registre':'Voir les bips ISO','pager','light');
+ return btn('ticket-loan','Attribuer un bip de remplacement','pager','light');
+}
+function drawRegister(){
+ if(!$('.workspace'))return;
+ $('#free-count').textContent=loans?total(available().length,'libre'):'Registre';
+ if($('#loan-action')&&selected)$('#loan-action').innerHTML=loanAction(selected);
+ if($('#registry'))$('#registry').innerHTML=registerHTML();
+}
+async function reloadLoans(){
+ const seq=++registerVersion,rev=revision;
+ const next=await api("admin/loans");
+ if(seq!==registerVersion||rev!==revision||!$('.workspace'))return false;
+ loans=next;drawRegister();renderAdminList();return true;
+}
+function openRegister(){
+ if(wide.matches){
+  showTicket(null);$('.pane').scrollTop=0;$('.pane').focus({preventScroll:true});
+ }else dialog('Bips de remplacement','<div id="registry">'+registerHTML()+'</div>');
+}
+function startLoan(n,t){
+ const list=available();
+ if(!list.length||n&&!list.includes(n)||t&&related(t)){notice('Le registre a changé. Vérifiez les disponibilités.');return}
+ const options=n?'':`<fieldset><legend>Bips disponibles</legend><div class="choices">${list.map(num=>'<label><input type="radio" name="unit" value="'+num+'" '+(num===list[0]?'checked':'')+'>'+unitName(num)+'</label>').join('')}</div></fieldset>`;
+ dialog(n?'Attribuer le '+unitName(n):'Prêter un bip',`<form id="lend" class="stack" autocomplete="off">
+ ${options}${n?'<input type="hidden" name="unit" value="'+n+'">':''}
+ ${field('first','Prénom','Prénom',80,t?.first)}${field('last','Nom','Nom',80,t?.last)}
+ <div class="time">${icon('calendar')}Prêt daté automatiquement à la validation · ${stamp(new Date(),false)}</div>
+ <div class="buttons">${btn('close','Annuler')}<button class="btn primary">Valider le prêt</button></div></form>`);
+ if(t){
+  $('#lend').dataset.ticket=t.id;
+  for(const name of ['first','last'])$('#lend').elements[name].readOnly=true;
+ }
+}
+function confirmReturn(n){
+ const l=activeUnit(n);if(!l)return;
+ dialog('Retour du '+unitName(n),`<form class="stack" id="return-loan" data-id="${l.id}"><div class="summary"><strong class="name">${agentName(l)}</strong><small>En prêt depuis le ${stamp(l.lent)}</small></div><p>Avez-vous récupéré le ${unitName(n)} ? Il redeviendra disponible et le prêt restera dans l’historique.</p><div class="buttons">${btn('close','Annuler')}<button class="btn primary">Confirmer le retour</button></div></form>`);
+}
+async function updateRegister(f,data){
+ const lend=f.id==='lend',n=Number(data.unit),rev=revision;
+ const params=lend?{...data,unit:n,ticket:f.dataset.ticket||null}:{id:f.dataset.id};
+ let next;
+ try{next=await api(lend?'admin/lend':'admin/return',params)}
+ catch(err){
+  if(rev===revision)await reloadLoans().catch(()=>{});
+  if(!f.isConnected||!dlg.open)notice(err.message);
+  throw err;
+ }
+ if(rev!==revision||!$('.workspace'))return;
+ registerVersion++;loans=next;
+ if(f.isConnected&&dlg.open){
+  close();if(!selected&&!wide.matches)openRegister();
+ }
+ drawRegister();renderAdminList();
+ notice(lend?unitName(n)+' attribué à '+data.first+' '+data.last.toLocaleUpperCase('fr-FR')+'.':'Retour enregistré.');
 }
 function login(){
   view.innerHTML=`<section class="panel narrow">${banner("Espace référent")}
@@ -295,12 +415,13 @@ function adminItems(){
 function adminOverview(){
   view.innerHTML=`<div class="workspace"><section class="panel inbox">
     <div class="controls stack"><div class="line inbox-head"><div><span class="kicker"><i aria-hidden="true"></i>Espace référent</span><h2>Demandes</h2></div><div class="buttons">
-    ${iconBtn("refresh","Actualiser","refresh")}${iconBtn("tools","Outils du référent","more")}</div></div>
+    <button class="stock-btn" data-act="stock">${icon("pager")}<span>Bips ISO<small id="free-count"></small></span></button>
+    ${iconBtn("tools","Outils du référent","more")}</div></div>
     <div class="tabs">${Object.keys(states).map(s=>`<button data-filter="${s}" class="${colors[s]}"><span>${icon(symbols[s])}<strong>${tickets.filter(t=>t.status===s).length}</strong></span>${plurals[s]}</button>`).join("")}</div>
     ${searchBox("admin-search","Rechercher une demande","Agent, matériel, description…",search)}
-    <div class="line"><strong id="admin-count"></strong>${btn("filters","Filtres",null,"text")}</div></div>
+    <div class="line"><strong id="admin-count"></strong><div class="buttons">${iconBtn("refresh","Actualiser","refresh")}${btn("filters","Filtres",null,"text")}</div></div></div>
     <div id="admin-list"></div></section>
-    <section class="panel pane" aria-label="Détail de la demande"></section></div>${demoNote()}`;
+    <section class="panel pane" tabindex="-1" aria-label="Bips et détail de la demande"></section></div>${demoNote()}`;
   renderAdminList();
   showTicket(null);
 }
@@ -315,10 +436,10 @@ function renderAdminList(){
  $("#admin-list").innerHTML=rows.length?rows.slice(0,limit).map(t=>`
  <button class="rowbtn" data-id="${esc(t.id)}" data-act="ticket" aria-pressed="${selected?.id===t.id}">
  ${equipment(t)}
- <span class="line"><strong>${esc(titleOf(t))}</strong>
+ <span class="subhead"><strong class="name">${agentName(t)}</strong>
  ${filter==="all"?badge(t.status):t.level==2 && t.status!=="resolved"?urgent():""}</span>
- <span class="excerpt">${esc(t.observation)}</span>
- <small>${esc(t.first)} ${esc(t.last)} · ${when(t.created)}</small>${icon("right")}</button>`).join("")+(rows.length>limit?btn("more","Afficher la suite","plus"):""):
+ <span class="excerpt"><b>${esc(titleOf(t))}</b> · ${esc(t.observation)}</span>
+ <small class="when">${when(t.created)}${related(t)?'<b>· '+unitName(related(t).unit)+'</b>':''}</small>${icon("right")}</button>`).join("")+(rows.length>limit?btn("more","Afficher la suite","plus"):""):
  search||priority!=="all"?empty("Aucun résultat","Modifiez votre recherche ou les filtres.")+btn("clear","Effacer les filtres"):
  empty(filter==="pending"?"Aucune demande à traiter":"Aucune demande","Les nouvelles demandes apparaîtront ici.");
 }
@@ -346,7 +467,8 @@ function showTicket(t){
  document.querySelectorAll(".rowbtn").forEach(b=>b.setAttribute("aria-pressed",b.dataset.id===t?.id));
  if(!t){
    if(history.state?.detail)history.back();
-   pane.innerHTML=`<div class="waiting"><div class="station">${radio()}</div><h3>Sélectionnez une demande</h3><p>Le détail et le mail d’intervention s’afficheront ici.</p></div>`;
+   pane.innerHTML=`<div class="stock-pane"><div class="inbox-head"><span class="kicker"><i aria-hidden="true"></i>Espace référent</span><h2>Bips de remplacement</h2></div><div id="registry" class="fleet-body"></div></div>`;
+   drawRegister();
    return;
  }
  const mail=savedMailOf(t);
@@ -357,6 +479,7 @@ function showTicket(t){
    <div class="line agent-meta"><p><strong>${esc(t.first)} ${esc(t.last)}</strong> · Matricule ${esc(mask(t.number))}<br>${when(t.created)}</p>${t.level==2?urgent():'<span class="minor">Niveau 1</span>'}</div>
    ${t.resolved?`<p>Résolue le ${stamp(t.resolved)}</p>`:""}
    <div class="observation">${esc(t.observation)}</div>
+   ${categoryOf(t.type)==="bip"||related(t)?'<div id="loan-action">'+loanAction(t)+'</div>':''}
    <div class="line"><h3>${icon("mail")}Mail d’intervention</h3>${btn("mail","Modifier",null,"text")}</div>
    <div class="line"><strong>Objet</strong>${btn("copy-subject","Copier","copy","copy")}</div><div id="mail-subject">${esc(mail.subject)}</div>
    <div class="line"><strong>Message</strong>${btn("copy","Copier","copy","copy")}</div><div id="mail-body">${esc(mail.text)}</div>
@@ -395,7 +518,7 @@ function toolsBar(on){
 }
 async function render(){
  const seq=++revision, current=page();
- close();toolsBar(false);selected=null;
+ close();toolsBar(false);selected=null;tracking=[];
  document.body.classList.remove("reading");syncPane();
  document.querySelectorAll("[data-tab]").forEach(a=>{
   if(a.dataset.tab===current)a.setAttribute("aria-current","page");
@@ -407,18 +530,25 @@ async function render(){
    const config=await api("bootstrap");
    if(seq!==revision)return;
    boot=config;
-   if(!boot.admin){tickets=[];filter="pending";search="";priority="all";limit=50;}
+   if(!boot.admin){loans=null;tickets=[];filter="pending";search="";priority="all";limit=50;}
    if(current==="nouvelle"){if(receipt)confirmation();else report();}
    else if(current==="suivi"){
-     const rows=await api("month?m="+month);if(seq!==revision)return;
+     const rows=centreView?await api("month?m="+month):access?await api("mine",{owner:access.owner,month}):[];
+     if(seq!==revision)return;
+     if(!centreView&&draft&&rows.some(t=>t.id===draft.key)){saveDraft(null);requestKey=crypto.randomUUID();}
+     if(rows.length<=5&&!centreView)query="";
      tracking=rows;trackingPage();
    }else if(!boot.admin)login();
    else {
-    const rows=await api("admin/list");if(seq!==revision)return;
+    const [rows,stock]=await Promise.all([api("admin/list"),api("admin/loans").catch(()=>null)]);if(seq!==revision)return;
+    loans=stock;
     tickets=rows;toolsBar(true);adminOverview();
    }
  }catch(err){
    if(seq!==revision)return;
+   if(current==="suivi"&&!centreView&&draft&&boot&&/interrompue|temporairement/.test(err.message)){
+    tracking=[]; trackingPage();notice("Suivi indisponible. Réessayez après reconnexion.");return;
+   }
    const code=/QR code/.test(err.message);
    view.innerHTML=`<section class="panel narrow" role="alert">${banner(code?"Accès au portail":"Chargement impossible")}
    <div class="pad stack"><p>${code?missing:esc(err.message)}</p>${btn("refresh","Réessayer","refresh","primary")}</div></section>`;
@@ -440,31 +570,38 @@ async function saveTicket(status,mail=savedMailOf(selected),stay=false){
  close();replaceTicket(updated,stay);
  notice(stay?"Mail enregistré.":status==="accepted"?"Demande transmise.":status==="resolved"?"Demande résolue.":"Demande remise à traiter.");
 }
-async function sendRequest(data){
- normalized(data,boot.types);
- const key=requestKey;
+async function sendRequest(data,retry=false){
+ const clean=normalized(data,boot.types);
+ const key=retry?draft.key:requestKey;
+ if(draft&&!retry&&JSON.stringify(clean)!==JSON.stringify(draft.clean)){
+  throw Error("Une autre demande reste à vérifier. Ouvrez Suivi pour la renvoyer ou écarter le brouillon.");
+ }
+ setOwner(data);
+ const pending={key,data,clean,at:new Date().toISOString(),unknown:true};
  let result;
- if(uncertain){
-   try {result=await api("receipt",{key});}catch {throw Error("Réception à vérifier. Reconnectez-vous puis réessayez, la saisie est conservée.");}
- }
- if(!result?.ticket){
-  try{result=await api("submit",{...data,key});}
-  catch(err){
-    uncertain=true;
-    try{result=await api("receipt",{key});uncertain=false;}
-    catch{throw Error("Envoi incertain. Réessayez après reconnexion pour vérifier la réception.");}
-    if(!result.ticket)throw err;
+ try{
+  if(draft?.key===key)result=await api("receipt",{key});
+  if(!result?.ticket){
+   try{result=await api("submit",{...data,key,owner:access.owner})}
+   catch(err){
+    result=await api("receipt",{key});
+    if(!result?.ticket){pending.unknown=false;throw err;}
+   }
   }
+  if(!result?.ticket)throw Error('Réception non confirmée.');
+ }catch(err){
+  saveDraft(pending);
+  throw Error(pending.unknown?"Envoi à vérifier. Réessayez après reconnexion depuis Suivi.":'Demande non envoyée. '+err.message);
  }
- if(!result?.ok && !result?.ticket)throw Error("Vérifiez votre connexion puis réessayez.");
- uncertain=false;
+ saveDraft(null);
  try{
   if(data.remember)localStorage.setItem(storage,JSON.stringify({last:data.last,first:data.first,number:data.number}));
   else localStorage.removeItem(storage);
  }catch{}
- receipt=result.ticket || {type:data.type,created:new Date().toISOString(),id:key,status:"pending"};
- requestKey=crypto.randomUUID();
+ receipt={...clean,...result.ticket,type:clean.type};
+ requestKey=crypto.randomUUID();centreView=false;
  if(page()==="nouvelle")confirmation();
+ else if(page()==="suivi"){focusId=receipt.id;month=monthKey(receipt.created);query="";await render();notice("Demande reçue par le CSP.");}
 }
 document.addEventListener("submit",async e=>{
  e.preventDefault();
@@ -474,6 +611,7 @@ document.addEventListener("submit",async e=>{
  const fd=new FormData(f),data=Object.fromEntries(fd);
  try{
   if(f.id==="request")await sendRequest(data);
+  if(f.id==="lend"||f.id==="return-loan")await updateRegister(f,data);
   if(f.id==="login"){await api("login",data);await render();}
   if(f.id==="settings"){
     const types=fd.getAll("types").map(v=>v.trim()).filter(v=>v!=="Autres");
@@ -509,7 +647,12 @@ document.addEventListener("change",e=>{
   p.hidden=!on;p.querySelector("input").required=on;
   if(on)p.querySelector("input").focus();
  }
- if(el.name==="remember"&&!el.checked){try{localStorage.removeItem(storage);}catch{}}
+ if(el.name==="remember"&&!el.checked){
+  try{
+   localStorage.removeItem(storage);localStorage.removeItem(ownerKey);
+   if(access){access.saved=false;sessionStorage.setItem(ownerKey,JSON.stringify(access))}
+  }catch{}
+ }
  if(el.id==="visible")$("#login [name=password]").type=el.checked?"text":"password";
 });
 document.addEventListener("input",e=>{
@@ -558,16 +701,29 @@ document.addEventListener("click",async e=>{
  try{
   if(a==="close")close();
   if(a==="refresh")await render();
+  if(a==="personal"||a==="centre"){centreView=a==="centre";focusId="";query="";batch=25;await render();}
+  if(a==="forget-access"&&confirm("Effacer le suivi et les brouillons de ce navigateur ? Les demandes reçues resteront accessibles au référent. Vous ne pourrez plus ouvrir leurs détails ici.")){clearAccess();await render();}
+  if(a==="discard"&&confirm("Écarter cette tentative de cet appareil ? Une demande déjà reçue par le centre ne sera pas supprimée.")){saveDraft(null);requestKey=crypto.randomUUID();await render();}
+  if(a==="retry-request"&&draft){
+   b.disabled=true;
+   try{await sendRequest(draft.data,true)}catch(err){if(page()==="suivi"&&draft)trackingPage();throw err}
+  }
+  if(a==="stock"){b.disabled=true;if(await reloadLoans())openRegister();}
+  if(a==="lend")startLoan(Number(b.dataset.unit));
+  if(a==="ticket-loan"&&selected){const current=selected;b.disabled=true;if(await reloadLoans()&&selected===current)startLoan(null,current);}
+  if(a==="give-back")confirmReturn(Number(b.dataset.unit));
   if(a==="identity"||a==="change"){
+    if(a==="change"&&(access||draft)&&!confirm("Changer d’agent efface le suivi personnel et les brouillons de ce navigateur. Continuer ?"))return;
     $(".identity").hidden=true;$(".person").hidden=false;
     if(a==="change"){
+      clearAccess();$("#request .form-msg")?.remove();
       for(const field of $(".person").querySelectorAll("input")){if(field.type==="checkbox")field.checked=false;else field.value="";}
       try{localStorage.removeItem(storage);}catch{}
     }
     $(".person input").focus();
   }
   if(a==="new"){receipt=null;report();}
-  if(a==="track"){focusId=receipt.id;month=monthKey(receipt.created);location.hash="suivi";}
+  if(a==="track"){centreView=false;focusId=receipt.id;month=monthKey(receipt.created);location.hash="suivi";}
   if(a==="clear-query"){$("#lookup").value=query="";showTracking();}
   if(a==="batch"){batch+=25;showTracking();}
   if(a==="prev"||a==="next"){
@@ -637,6 +793,7 @@ window.addEventListener("popstate",()=>{
 window.addEventListener("hashchange",()=>{
  if(!focusId || page()!=="suivi"){month=monthKey();focusId="";}
  if(page()!=="nouvelle")receipt=null;
+ if(page()!=="suivi")centreView=false;
  query="";batch=25;
  if(page()==="referent"){filter="pending";priority="all";search="";limit=50;}
  render();window.scrollTo(0,0);
