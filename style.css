@@ -573,8 +573,6 @@ summary::-webkit-details-marker{display:none}
 #loan-action{margin:0 0 20px}
 #loan-action button{width:100%}
 #dialog:has(#registry){width:min(720px,96vw)}
-.view-switch{display:grid;grid-template-columns:1.4fr 1fr;gap:8px}
-.view-switch .btn{padding:7px}
 .receipt-motif summary{font-weight:700;color:var(--blue);margin-top:8px}
 .receipt-motif[open] .ic{transform:rotate(90deg)}
 .receipt-motif p{white-space:pre-wrap}
@@ -587,7 +585,6 @@ summary::-webkit-details-marker{display:none}
 @media(max-width:575px){
  #dialog:has(#registry) .dlg{padding:14px}
  #dialog:has(#registry) h2{font-size:21px}
- .view-switch .btn{font-size:14px}
  .inbox-head .buttons .sbtn{min-width:40px}
  .stock-btn{font-size:14px}
 }
@@ -595,5 +592,33 @@ summary::-webkit-details-marker{display:none}
  .stock-btn .ic{display:none}
  .controls .inbox-head h2{font-size:22px}
  .stock-btn{padding:6px 8px}
- .view-switch .btn .ic{display:none}
+}
+.track.shared summary{
+ display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;
+ grid-template-areas:"pic who who more" "pic kind status more" "pic date status more";
+ gap:3px 12px;align-items:center;padding:15px
+}
+.shared .device{grid-area:pic}
+.shared .name{grid-area:who;margin-bottom:2px}
+.shared .kind{grid-area:kind;font-weight:700;overflow-wrap:anywhere}
+.shared time{grid-area:date;font-size:14px;color:var(--muted)}
+.shared .badge{grid-area:status}
+.shared summary>.ic{grid-area:more;color:var(--muted)}
+.shared[open]{border-color:#9ebbec}
+.shared .my-note{white-space:pre-wrap;overflow-wrap:anywhere}
+.shared .my-note strong{display:block;color:var(--ink)}
+@media(max-width:575px){
+ .track.shared summary{padding:12px 10px;gap:2px 8px}
+ .shared .name{font-size:18px}
+ .shared .kind{font-size:15px}
+ .shared .badge{font-size:14px;padding:5px 8px}
+ .shared .device{width:40px;height:44px}
+ .shared .device .equipment{width:32px;height:28px}
+}
+@media(max-width:410px){
+ .shared .badge .ic{display:none}
+}
+@media(max-width:369px){
+ .track.shared summary{grid-template-areas:"who who more" "kind status more" "date status more";grid-template-columns:minmax(0,1fr) auto auto}
+ .shared .device{display:none}
 }

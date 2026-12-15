@@ -217,7 +217,7 @@ function form(t) {
     <div class="person stack" ${known?"hidden":""}>
     ${section("user", t?"Identité de l’agent":"Votre identité")}
     <div class="names">${field("last","Nom","Nom",80,name.last)}${field("first","Prénom","Prénom",80,name.first)}${field("number","Matricule","Matricule",32,name.number)}</div>
-    ${t?"":`<label class="check"><input type="checkbox" name="remember" ${known?"checked":""}>Mémoriser mon identité et mon suivi sur cet appareil personnel</label>`}</div>`;
+    ${t?"":`<label class="check"><input type="checkbox" name="remember" ${known?"checked":""}>Mémoriser mon identité et mes motifs sur cet appareil personnel</label>`}</div>`;
 }
 async function qr() {
   if (!window.QR) return;
@@ -227,7 +227,7 @@ async function qr() {
 }
 function report() {
   view.innerHTML=`<div class="layout"><section class="panel report">${banner("Signaler une panne")}
-  <form class="stack" id="request">${draft?'<p class="form-msg">Une demande reste à vérifier. <a href="#suivi"><u>Ouvrir mon suivi</u></a></p>':''}${form()}<button class="btn primary">${icon("send")}Envoyer la demande</button></form></section>
+  <form class="stack" id="request">${draft?'<p class="form-msg">Une demande reste à vérifier. <a href="#suivi"><u>Ouvrir le suivi</u></a></p>':''}${form()}<p class="minor">Toute personne disposant du lien du centre peut voir votre nom, votre prénom, le matériel, la date et le statut dans le suivi.</p><button class="btn primary">${icon("send")}Envoyer la demande</button></form></section>
   <aside><section class="panel pad stats"><h3>${icon("chart")}Suivi du centre</h3><p>${dateTitle(monthKey())}</p><div id="summary"></div>
   <a class="btn light" href="#suivi">Voir les demandes ${icon("arrow")}</a></section>
   <section class="panel qr-tile"><canvas class="qr"></canvas><div><h3>Accès par QR code</h3>${btn("qr","Afficher et imprimer","print","text")}</div></section></aside></div>${demoNote()}`;
@@ -259,7 +259,7 @@ function confirmation(){
 const ownerKey='csp.private.v1', draftKey='csp.unsent.v1';
 const read=(store,key)=>{try{return JSON.parse(store.getItem(key))}catch{return null}};
 let access=read(sessionStorage,ownerKey)||read(localStorage,ownerKey);
-let draft=read(sessionStorage,draftKey), centreView=false;
+let draft=read(sessionStorage,draftKey);
 if(draft)requestKey=draft.key;
 function clearAccess(){
  access=null;draft=null;receipt=null;requestKey=crypto.randomUUID();tracking=[];
@@ -278,38 +278,48 @@ function saveDraft(value){
  draft=value;
  try{if(value)sessionStorage.setItem(draftKey,JSON.stringify(value));else sessionStorage.removeItem(draftKey)}catch{}
 }
-function personalCard(t,failed=false){
- const title=failed?(t.unknown?'Envoi à vérifier':'Non envoyée'):'';
- return `<details class="track personal" ${t.id===focusId?'open id="mine"':''}><summary>
+function draftCard(t){
+ const title=t.unknown?'Envoi à vérifier':'Non envoyée';
+ return `<details class="track personal"><summary>
  ${equipment(t)}<span class="agent"><strong class="name">${agentName(t)}</strong><span class="kind">${esc(titleOf(t))}</span></span>
- ${failed?'<span class="badge failed">'+esc(title)+'</span>':badge(t.status)}
- <span class="stamp ${failed?'failed':''}">${icon(failed?'alert':'check')}${failed?'Tentative du ':'Envoyée le '}${stamp(t.created)}</span>
+ <span class="badge failed">${esc(title)}</span>
+ <span class="stamp failed">${icon('alert')}Tentative du ${stamp(t.created)}</span>
  <span class="motif-toggle">Motif ${icon('right')}</span></summary>
  <p class="motif">${esc(t.observation)}</p></details>
- ${failed?'<div class="retry"><p>'+(t.unknown?'La réception reste à vérifier.':'Le CSP n’a pas reçu cette demande.')+'</p>'+btn('retry-request','Réessayer','refresh')+'</div>':''}`;
+ <div class="retry"><p>${t.unknown?'La réception reste à vérifier.':'Le CSP n’a pas reçu cette demande.'}</p>${btn('retry-request','Réessayer','refresh')}</div>`;
+}
+function trackingCard(t){
+ const name=[t.first,t.last?.toLocaleUpperCase('fr-FR')].filter(Boolean).join(" ");
+ return `<details class="track shared" ${t.id===focusId?'open id="mine"':''}><summary>
+ ${equipment(t)}
+ <strong class="name">${esc(name||'Identité non renseignée')}</strong>
+ <span class="kind">${esc(category(t).label)}</span>
+ <time>${when(t.created)}</time>
+ ${badge(t.status)}${icon('right')}</summary>
+ <p>${explanation[t.status]}</p>
+ ${t.myNote?'<p class="my-note"><strong>Mon motif</strong>'+esc(t.myNote)+'</p>':''}</details>`;
 }
 function trackingPage(){
- const personal=!centreView;
- view.innerHTML=`<section class="panel tracking ${personal?'mine-view':''}">${banner(personal?"Mes demandes":"Suivi du centre")}<div class="pad stack">
- <div class="view-switch">${btn("personal","Mes demandes","user",personal?"light":"outline")}${btn("centre","Centre","list",personal?"outline":"light")}</div>
- ${personal?'<p class="private">'+icon('lock')+(access?.saved?'Suivi mémorisé sur ce navigateur.':'Suivi limité à cet onglet. Fermez-le après usage sur un appareil partagé.')+'</p>':'<p class="minor">Suivi anonyme du centre, y compris les demandes antérieures.</p>'}
+ view.innerHTML=`<section class="panel tracking">${banner("Suivi")}<div class="pad stack">
  <div class="tracking-tools"><div class="line pager">${iconBtn("prev","Mois précédent","left")}<strong>${dateTitle(month)}</strong>${iconBtn("next","Mois suivant","right")}</div>${iconBtn("refresh","Actualiser","refresh")}</div>
- ${personal&&draft?'<div>'+personalCard({...draft.data,created:draft.at,unknown:draft.unknown,id:draft.key},true)+btn("discard","Écarter cette tentative",null,"text")+'</div>' :''}
- ${!personal||tracking.length>5?searchBox("lookup","Rechercher un matériel","Rechercher un matériel…",query):''}
+ ${draft?'<div>'+draftCard({...draft.data,created:draft.at,unknown:draft.unknown,id:draft.key})+btn("discard","Écarter cette tentative",null,"text")+'</div>':''}
+ ${searchBox("lookup","Rechercher par nom, prénom ou matériel","Nom, prénom ou matériel…",query)}
  <div id="tracking-list"></div>
- ${personal&&tracking.length?'<p class="minor"><strong>À traiter</strong> indique que le CSP a reçu votre demande. Elle passe à <strong>Transmise</strong> quand le référent confirme l’envoi du mail au service concerné.</p>':''}
- ${personal&&(access||draft)?btn('forget-access','Effacer mon accès sur cet appareil','out','text'):''}
+ ${access||draft?btn('forget-access','Effacer mes données sur cet appareil','out','text'):''}
  </div></section>`;
  $('[data-act="next"]').disabled=month>=monthKey();
  showTracking(true);
 }
 function showTracking(jump=false){
- const rows=tracking.filter(t=>fold(category(t).label+' '+titleOf(t)).includes(fold(query)));
+ const terms=fold(query).split(/\s+/);
+ const rows=tracking.filter(t=>{
+  const label=fold([t.first,t.last,category(t).label].join(' '));
+  return terms.every(word=>label.includes(word));
+ });
  const index=rows.findIndex(t=>t.id===focusId);
  if(jump&&index>=batch)batch=Math.ceil((index+1)/25)*25;
- $('#tracking-list').innerHTML=rows.length?(centreView?'<p>'+count(rows.length)+'</p>':'')+rows.slice(0,batch).map(t=>centreView?
- `<details class="track"><summary>${equipment(t)}<span><strong>${esc(category(t).label)}</strong><small>${when(t.created)}</small></span>${badge(t.status)}${icon('right')}</summary><p>${explanation[t.status]}</p></details>`:personalCard(t)).join('')+(rows.length>batch?btn('batch','Afficher la suite','plus'):''):
- query?empty('Aucun résultat','Essayez un autre matériel.')+btn('clear-query','Effacer la recherche'):centreView?empty('Aucune demande ce mois-ci','Les signalements du centre apparaîtront ici.'):draft?'':empty('Aucune demande personnelle ce mois-ci','Les nouvelles demandes envoyées depuis ce navigateur apparaîtront ici. Pour les anciennes demandes, consultez le suivi du centre.');
+ $('#tracking-list').innerHTML=rows.length?'<p>'+count(rows.length)+'</p>'+rows.slice(0,batch).map(trackingCard).join('')+(rows.length>batch?btn('batch','Afficher la suite','plus'):''):
+ fold(query)?empty('Aucun résultat','Essayez un autre nom ou matériel.')+btn('clear-query','Effacer la recherche'):empty('Aucune demande ce mois-ci','Les signalements du centre apparaîtront ici.');
  if(jump&&focusId)$('#mine')?.scrollIntoView({block:'center'});
 }
 const agentName=t=>esc(t.first)+' '+esc(t.last.toLocaleUpperCase('fr-FR'));
@@ -533,11 +543,17 @@ async function render(){
    if(!boot.admin){loans=null;tickets=[];filter="pending";search="";priority="all";limit=50;}
    if(current==="nouvelle"){if(receipt)confirmation();else report();}
    else if(current==="suivi"){
-     const rows=centreView?await api("month?m="+month):access?await api("mine",{owner:access.owner,month}):[];
+     const [rows,personal]=await Promise.all([
+       api("month?m="+month+"&view=tracking"),
+       access?api("mine",{owner:access.owner,month}).catch(()=>null):[]
+     ]);
      if(seq!==revision)return;
-     if(!centreView&&draft&&rows.some(t=>t.id===draft.key)){saveDraft(null);requestKey=crypto.randomUUID();}
-     if(rows.length<=5&&!centreView)query="";
-     tracking=rows;trackingPage();
+     if(draft&&rows.some(t=>t.id===draft.key)){saveDraft(null);requestKey=crypto.randomUUID();}
+     // Private notes are available only for requests authenticated on this device.
+     const notes=new Map((personal||[]).map(t=>[t.id,t.observation]));
+     tracking=rows.map(t=>({...t,myNote:notes.get(t.id)}));
+     trackingPage();
+     if(!personal)notice("Vos motifs personnels sont indisponibles. Actualisez pour réessayer.");
    }else if(!boot.admin)login();
    else {
     const [rows,stock]=await Promise.all([api("admin/list"),api("admin/loans").catch(()=>null)]);if(seq!==revision)return;
@@ -546,7 +562,7 @@ async function render(){
    }
  }catch(err){
    if(seq!==revision)return;
-   if(current==="suivi"&&!centreView&&draft&&boot&&/interrompue|temporairement/.test(err.message)){
+   if(current==="suivi"&&draft&&boot&&/interrompue|temporairement/.test(err.message)){
     tracking=[]; trackingPage();notice("Suivi indisponible. Réessayez après reconnexion.");return;
    }
    const code=/QR code/.test(err.message);
@@ -599,7 +615,7 @@ async function sendRequest(data,retry=false){
   else localStorage.removeItem(storage);
  }catch{}
  receipt={...clean,...result.ticket,type:clean.type};
- requestKey=crypto.randomUUID();centreView=false;
+ requestKey=crypto.randomUUID();
  if(page()==="nouvelle")confirmation();
  else if(page()==="suivi"){focusId=receipt.id;month=monthKey(receipt.created);query="";await render();notice("Demande reçue par le CSP.");}
 }
@@ -701,8 +717,7 @@ document.addEventListener("click",async e=>{
  try{
   if(a==="close")close();
   if(a==="refresh")await render();
-  if(a==="personal"||a==="centre"){centreView=a==="centre";focusId="";query="";batch=25;await render();}
-  if(a==="forget-access"&&confirm("Effacer le suivi et les brouillons de ce navigateur ? Les demandes reçues resteront accessibles au référent. Vous ne pourrez plus ouvrir leurs détails ici.")){clearAccess();await render();}
+  if(a==="forget-access"&&confirm("Effacer votre identité enregistrée, vos brouillons et l’accès à vos motifs sur cet appareil ? Vos demandes resteront visibles dans le suivi du centre.")){clearAccess();await render();}
   if(a==="discard"&&confirm("Écarter cette tentative de cet appareil ? Une demande déjà reçue par le centre ne sera pas supprimée.")){saveDraft(null);requestKey=crypto.randomUUID();await render();}
   if(a==="retry-request"&&draft){
    b.disabled=true;
@@ -713,7 +728,7 @@ document.addEventListener("click",async e=>{
   if(a==="ticket-loan"&&selected){const current=selected;b.disabled=true;if(await reloadLoans()&&selected===current)startLoan(null,current);}
   if(a==="give-back")confirmReturn(Number(b.dataset.unit));
   if(a==="identity"||a==="change"){
-    if(a==="change"&&(access||draft)&&!confirm("Changer d’agent efface le suivi personnel et les brouillons de ce navigateur. Continuer ?"))return;
+    if(a==="change"&&(access||draft)&&!confirm("Changer d’agent efface l’accès aux motifs et les brouillons de ce navigateur. Continuer ?"))return;
     $(".identity").hidden=true;$(".person").hidden=false;
     if(a==="change"){
       clearAccess();$("#request .form-msg")?.remove();
@@ -723,7 +738,7 @@ document.addEventListener("click",async e=>{
     $(".person input").focus();
   }
   if(a==="new"){receipt=null;report();}
-  if(a==="track"){centreView=false;focusId=receipt.id;month=monthKey(receipt.created);location.hash="suivi";}
+  if(a==="track"){focusId=receipt.id;month=monthKey(receipt.created);location.hash="suivi";}
   if(a==="clear-query"){$("#lookup").value=query="";showTracking();}
   if(a==="batch"){batch+=25;showTracking();}
   if(a==="prev"||a==="next"){
@@ -793,7 +808,6 @@ window.addEventListener("popstate",()=>{
 window.addEventListener("hashchange",()=>{
  if(!focusId || page()!=="suivi"){month=monthKey();focusId="";}
  if(page()!=="nouvelle")receipt=null;
- if(page()!=="suivi")centreView=false;
  query="";batch=25;
  if(page()==="referent"){filter="pending";priority="all";search="";limit=50;}
  render();window.scrollTo(0,0);
